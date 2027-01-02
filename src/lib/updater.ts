@@ -3,7 +3,7 @@
 // offline sessions, missing release manifests, and unsigned dev builds never throw.
 import { Channel, invoke } from '@tauri-apps/api/core';
 
-export const APP_VERSION = '1.5.0';
+export const APP_VERSION = '1.5.1';
 
 export type UpdateState =
   | 'idle'

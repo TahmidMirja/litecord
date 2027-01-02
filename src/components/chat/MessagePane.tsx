@@ -2137,13 +2137,21 @@ export function MessagePane({
 
     if (didInitScroll.current !== channelId) {
       didInitScroll.current = channelId;
-      requestAnimationFrame(() => {
+      const snapToBottom = () => {
+        if (!atBottomRef.current) return;
         virtualizer.scrollToIndex(messages.length - 1, { align: 'end' });
+        const el = scrollRef.current;
+        if (el) el.scrollTop = el.scrollHeight;
+      };
+      requestAnimationFrame(() => {
         atBottomRef.current = true;
         setAtBottom(true);
         setNewWhileScrolledUp(0);
+        snapToBottom();
         markReadLatest(messages[messages.length - 1]?.id);
       });
+      // Second settle pass for dynamic-height media/embeds so opening a DM or Quick Message always hits true bottom
+      window.setTimeout(snapToBottom, 140);
       return;
     }
 
@@ -2291,7 +2299,15 @@ export function MessagePane({
       }
       setActivePopupIndex(0);
       setPopupDismissedForDraft(null);
-      composerInputRef.current?.focus();
+      window.requestAnimationFrame(() => {
+        const el = composerInputRef.current;
+        if (!el) return;
+        el.focus();
+        const end = el.value.length;
+        try {
+          el.setSelectionRange(end, end);
+        } catch {}
+      });
     },
     [activePopup, slashSuggestions, mentionSuggestions, emojiSuggestions, setDraftAndPersist],
   );
@@ -3022,6 +3038,7 @@ export function MessagePane({
                   role="option"
                   aria-selected={selected}
                   onMouseEnter={() => setActivePopupIndex(idx)}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => applyPopupSelection(idx)}
                   className="w-full flex items-center justify-between px-3 h-8 rounded-[6px] text-left cursor-pointer"
                   style={{ backgroundColor: selected ? 'var(--surface-4)' : undefined }}
@@ -3067,6 +3084,7 @@ export function MessagePane({
                   role="option"
                   aria-selected={selected}
                   onMouseEnter={() => setActivePopupIndex(idx)}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => applyPopupSelection(idx)}
                   className="w-full flex items-center justify-between gap-2 px-3 h-10 rounded-[6px] text-left cursor-pointer"
                   style={{ backgroundColor: selected ? 'var(--surface-4)' : undefined }}
@@ -3134,6 +3152,7 @@ export function MessagePane({
                   role="option"
                   aria-selected={selected}
                   onMouseEnter={() => setActivePopupIndex(idx)}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => applyPopupSelection(idx)}
                   className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-[6px] text-[12.5px] cursor-pointer"
                   style={{

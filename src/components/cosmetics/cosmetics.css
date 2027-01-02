@@ -70,10 +70,8 @@
   50% { transform: scaleY(1); }
 }
 
-/* Hover-to-animate cards inside Style Studio (calm idle, alive on hover!) */
-.lc-cosm-card-preview .lc-cosm-anim {
-  animation-play-state: paused;
-}
+/* Style Studio card previews animate visibly in Rich Mode (auto-paused in Potato/Game Mode below!) */
+.lc-cosm-card-preview .lc-cosm-anim,
 .lc-cosm-card:hover .lc-cosm-card-preview .lc-cosm-anim,
 .lc-cosm-card[data-active='true'] .lc-cosm-card-preview .lc-cosm-anim,
 .lc-cosm-live .lc-cosm-anim {

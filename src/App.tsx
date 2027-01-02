@@ -441,30 +441,40 @@ export default function App() {
   // Lightweight privacy-safe Game Activity detector (only known PC games, zero browser tabs/docs!)
   useEffect(() => {
     if (!authUserId || !isDesktopTauri()) return;
-    let lastGame = '';
+    let lastGame: string | null = null;
     const check = () => {
       void invoke<string | null>('get_active_game')
         .then((game) => {
-          const nextLabel = game ? `Playing ${game}` : '';
-          if (nextLabel === lastGame) return;
-          lastGame = nextLabel;
+          const clean = game && game.trim() ? game.trim() : null;
+          if (clean === lastGame) return;
+          lastGame = clean;
           const st = useAppStore.getState();
           const me = st.usersById[authUserId];
-          const curCustom = me?.customStatus ?? '';
-          // Never overwrite a user's own manual status — only manage `Playing ...` auto-activity
-          if (curCustom && !curCustom.startsWith('Playing ')) return;
-          if (me) {
-            useAppStore.setState((s) => ({
-              usersById: {
-                ...s.usersById,
-                [authUserId]: { ...me, customStatus: nextLabel },
+          useAppStore.setState((s) => ({
+            presenceByUserId: {
+              ...s.presenceByUserId,
+              [authUserId]: {
+                ...(s.presenceByUserId[authUserId] ?? {
+                  userId: authUserId,
+                  status: me?.status ?? 'online',
+                  voiceChannelId: st.activeCall?.channelId ?? null,
+                  muted: Boolean(st.activeCall?.muted),
+                  deafened: Boolean(st.activeCall?.deafened),
+                  camera: Boolean(st.activeCall?.cameraOn),
+                  streaming: Boolean(st.activeCall?.screenSharing),
+                  lastSeen: Date.now(),
+                }),
+                activityGame: clean,
+                lastSeen: Date.now(),
               },
-            }));
-          }
+            },
+          }));
+          // Broadcast as dedicated activityGame field (NEVER overwrites user's manual customStatus!)
           realtimeManager.updatePresence({
             userId: authUserId,
             status: me?.status ?? 'online',
-            customStatus: nextLabel,
+            customStatus: me?.customStatus ?? '',
+            activityGame: clean,
             voiceChannelId: st.activeCall?.channelId ?? null,
             muted: Boolean(st.activeCall?.muted),
             deafened: Boolean(st.activeCall?.deafened),
@@ -475,7 +485,7 @@ export default function App() {
         .catch(() => {});
     };
     check();
-    const timer = window.setInterval(check, 15_000);
+    const timer = window.setInterval(check, 8_000);
     return () => window.clearInterval(timer);
   }, [authUserId]);
 
@@ -1387,7 +1397,8 @@ export default function App() {
   // Rich-Mode-Only transparent click-through In-Game Voice Overlay (zero IPC storm!)
   const voiceParticipants = useVoiceStore((s) => s.participants);
   const spotlightIdentity = useVoiceStore((s) => s.spotlightIdentity);
-  const shouldShowOverlay = Boolean(activeCall && !potatoMode && !gameModeActive && overlayEnabledPref);
+  // In-game overlay MUST stay visible when a fullscreen game triggers auto Game Mode!
+  const shouldShowOverlay = Boolean(activeCall && !potatoMode && overlayEnabledPref);
   const overlayReadyRef = useRef(false);
   const lastOverlayPayloadRef = useRef('');
   const overlayPushTimerRef = useRef<number | null>(null);
@@ -1509,6 +1520,17 @@ export default function App() {
       const mapped = voiceParticipants.slice(0, 12).map((p) => {
         const u = users[p.identity];
         const name = u?.displayName || p.name || 'Member';
+        const watcherNames: string[] = [];
+        if (p.isScreenSharing) {
+          if (spotlightIdentity === p.identity && authUserId) {
+            watcherNames.push(users[authUserId]?.displayName || 'You');
+          }
+          for (const [uid, entry] of Object.entries(pres)) {
+            if (uid !== authUserId && entry?.watchingStreamOf === p.identity) {
+              watcherNames.push(users[uid]?.displayName || 'Member');
+            }
+          }
+        }
         return {
           id: p.identity,
           name,
@@ -1523,6 +1545,8 @@ export default function App() {
             (p.identity === authUserId && spotlightIdentity) ||
             pres[p.identity]?.watchingStreamOf,
           ),
+          watchersCount: watcherNames.length,
+          watcherNames: watcherNames.slice(0, 3),
         };
       });
       const payload = {

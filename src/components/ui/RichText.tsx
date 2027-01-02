@@ -605,7 +605,9 @@ function SocialVideoLinkCard({ info }: { info: SocialCardInfo }) {
               {info.label}
             </div>
             <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-              {displayPath}
+              {isBlockedProne
+                ? `${displayPath} · Some reels require your browser`
+                : displayPath}
             </div>
           </div>
         </div>

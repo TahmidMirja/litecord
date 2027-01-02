@@ -17,6 +17,7 @@ export interface LivePresenceEntry {
   userId: string;
   status: UserStatus;
   customStatus?: string;
+  activityGame?: string | null;
   voiceChannelId?: string | null;
   muted?: boolean;
   deafened?: boolean;

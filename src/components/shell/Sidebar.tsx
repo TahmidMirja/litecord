@@ -1652,21 +1652,21 @@ export function Sidebar({ forceVisible = false, onNavigate }: SidebarProps) {
                 <ContextMenu.Root key={dm.id}>
                   <ContextMenu.Trigger asChild>
                     <div
-                      className="group/dm lc-press w-full flex items-center gap-1 px-2 py-1.5 rounded-[8px] hover:bg-[var(--surface-4)]"
+                      className="group/dm relative lc-press w-full flex items-center rounded-[8px] overflow-hidden hover:bg-[var(--surface-4)]"
                       style={{ backgroundColor: active ? 'var(--surface-4)' : 'transparent' }}
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          useCosmeticsStore.getState().setStudioOpen(false);
-                          selectDm(dm.id);
-                          onNavigate?.();
-                        }}
-                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                      <NameplateRow
+                        nameplateId={!dm.isGroup && dm.otherUserId ? cosmByUserId[dm.otherUserId]?.nameplateId : null}
+                        className="w-full px-2 py-1.5 rounded-[8px]"
                       >
-                        <NameplateRow
-                          nameplateId={!dm.isGroup && dm.otherUserId ? cosmByUserId[dm.otherUserId]?.nameplateId : null}
-                          className="w-full px-1 gap-2.5 rounded-[6px]"
+                        <button
+                          type="button"
+                          onClick={() => {
+                            useCosmeticsStore.getState().setStudioOpen(false);
+                            selectDm(dm.id);
+                            onNavigate?.();
+                          }}
+                          className="flex items-center gap-2.5 min-w-0 flex-1 pr-6 text-left cursor-pointer"
                         >
                         <DecoratedAvatar
                           initials={dm.initials}
@@ -1710,14 +1710,25 @@ export function Sidebar({ forceVisible = false, onNavigate }: SidebarProps) {
                               </span>
                             )}
                           </div>
-                          <div className="text-[11.5px] truncate" style={{ color: hasLiveDmCall ? (dmCallStreaming ? 'var(--status-dnd)' : 'var(--status-online)') : 'var(--text-muted)' }}>
+                          <div
+                            className="text-[11.5px] truncate"
+                            style={{
+                              color: hasLiveDmCall
+                                ? (dmCallStreaming ? 'var(--status-dnd)' : 'var(--status-online)')
+                                : (!dm.isGroup && dm.otherUserId && presenceByUserId[dm.otherUserId]?.activityGame)
+                                  ? '#7AD498'
+                                  : 'var(--text-muted)',
+                            }}
+                          >
                             {hasLiveDmCall
                               ? (dmCallStreaming ? 'Live call' : 'In call')
-                              : dm.isGroup ? `${dm.memberCount} members` : dm.lastSnippet}
+                              : (!dm.isGroup && dm.otherUserId && presenceByUserId[dm.otherUserId]?.activityGame)
+                                ? `Playing ${presenceByUserId[dm.otherUserId]?.activityGame}`
+                                : dm.isGroup ? `${dm.memberCount} members` : dm.lastSnippet}
                           </div>
                         </div>
-                        </NameplateRow>
-                      </button>
+                        </button>
+                      </NameplateRow>
                       <button
                         type="button"
                         aria-label={`Close ${dm.name}`}
@@ -1725,7 +1736,7 @@ export function Sidebar({ forceVisible = false, onNavigate }: SidebarProps) {
                           e.stopPropagation();
                           hideDm(dm.id, dm.name);
                         }}
-                        className="flex items-center justify-center w-5 h-5 rounded-[5px] opacity-0 group-hover/dm:opacity-100 focus:opacity-100 hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] cursor-pointer shrink-0 transition-opacity"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 z-20 flex items-center justify-center w-5 h-5 rounded-[5px] opacity-0 group-hover/dm:opacity-100 focus:opacity-100 hover:bg-[rgba(0,0,0,0.58)] hover:text-white cursor-pointer shrink-0 transition-opacity"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         <X size={12} strokeWidth={1.75} />

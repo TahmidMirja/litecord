@@ -650,6 +650,10 @@ pub fn run() {
 
             if let Some(main_window) = app.get_webview_window("main") {
                 media_perms::attach_permission_handler(&main_window);
+                let _ = main_window.set_background_color(Some(tauri::window::Color(17, 19, 23, 255)));
+                let _ = main_window.unminimize();
+                let _ = main_window.show();
+                let _ = main_window.set_focus();
             }
 
             let dl_handle = app.handle().clone();

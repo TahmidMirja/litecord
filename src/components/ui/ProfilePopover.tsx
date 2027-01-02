@@ -780,7 +780,7 @@ export function ProfilePopover() {
               (e.currentTarget as HTMLElement | null)?.scrollTo?.({ top: 0 });
             }}
             className={`lc-pop-in fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 ${
-              isSelf ? 'w-[min(440px,calc(100vw-28px))]' : 'w-[min(680px,calc(100vw-28px))]'
+              isSelf ? 'w-[min(490px,calc(100vw-28px))]' : 'w-[min(740px,calc(100vw-28px))]'
             } max-h-[calc(100vh-36px)] overflow-y-auto overscroll-contain lc-scroll rounded-[16px] bg-transparent focus:outline-none p-[10px]`}
           >
             <ProfileCardShell

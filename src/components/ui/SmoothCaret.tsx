@@ -141,6 +141,9 @@ export const SmoothInput = forwardRef<HTMLInputElement, SmoothInputProps>(functi
   }
 
   const showCustom = focused && caretVisible && !composing && !hasSelection;
+  // Chromium/WebView2 returns null for selectionStart on type="email"; use text + inputMode="email" while rich caret is active.
+  const effectiveType = rest.type === 'email' ? 'text' : rest.type;
+  const effectiveInputMode = rest.inputMode ?? (rest.type === 'email' ? 'email' : undefined);
 
   return (
     <div className={`relative flex items-center min-w-0 ${wrapperClassName || 'flex-1'}`}>
@@ -184,6 +187,8 @@ export const SmoothInput = forwardRef<HTMLInputElement, SmoothInputProps>(functi
           window.requestAnimationFrame(syncCaret);
         }}
         {...rest}
+        type={effectiveType}
+        inputMode={effectiveInputMode}
       />
       <span
         ref={measureRef}
@@ -193,7 +198,7 @@ export const SmoothInput = forwardRef<HTMLInputElement, SmoothInputProps>(functi
       {showCustom && (
         <motion.span
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 rounded-full"
+          className="pointer-events-none absolute top-1/2 z-20 rounded-full"
           style={{
             x: caretX,
             y: '-50%',

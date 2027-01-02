@@ -31,6 +31,11 @@ import { DecoratedAvatar, NameplateRow, ProfileCardShell } from '../../component
 import { SmoothInput } from '../../components/ui/SmoothCaret';
 import { useAppStore } from '../../stores/useAppStore';
 import { useCosmeticsStore } from '../../stores/useCosmeticsStore';
+import {
+  extractAvatarDominantRgb,
+  recommendMatchingCombos,
+  type RgbColor,
+} from '../../lib/avatarColorMatcher';
 
 type StudioTab = 'featured' | 'browse' | 'bundles' | 'favorites' | 'equipped';
 
@@ -89,6 +94,23 @@ export default function StyleStudio() {
   const initials = currentUser?.initials ?? 'LC';
   const avatarUrl = currentUser?.avatarUrl ?? null;
   const avatarColor = currentUser?.avatarColor ?? '#4F7DF3';
+
+  const [avatarRgb, setAvatarRgb] = useState<RgbColor>({ r: 79, g: 125, b: 243 });
+  useEffect(() => {
+    let cancelled = false;
+    void extractAvatarDominantRgb(avatarUrl, avatarColor).then((rgb) => {
+      if (!cancelled) setAvatarRgb(rgb);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [avatarUrl, avatarColor]);
+
+  const avatarMatchedCombos = useMemo(
+    () => recommendMatchingCombos(avatarRgb, 5, ALL_COSMETICS),
+    [avatarRgb],
+  );
+  const avatarHexLabel = `rgb(${avatarRgb.r}, ${avatarRgb.g}, ${avatarRgb.b})`;
 
   const isEquipped = (item: CosmeticItem): boolean => {
     if (item.category === 'avatar_decoration') return equipped.avatarDecorationId === item.id;
@@ -307,6 +329,76 @@ export default function StyleStudio() {
               </div>
             </section>
           )}
+
+          {/* Smart Avatar-Color Matching Combos (Top 5 from existing sets!) */}
+          <section
+            className="rounded-[12px] p-3.5 space-y-2.5"
+            style={{ backgroundColor: 'var(--surface-2)', border: '1px solid var(--border-subtle)' }}
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <span
+                  className="w-4 h-4 rounded-full shrink-0"
+                  style={{ backgroundColor: avatarHexLabel, border: '1.5px solid rgba(255,255,255,0.45)' }}
+                  title={`Detected avatar color: ${avatarHexLabel}`}
+                />
+                <h3 className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  Matched to Your Avatar
+                </h3>
+                <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  Top 5 combos picked from existing sets
+                </span>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+              {avatarMatchedCombos.map(({ item, score }) => (
+                <div
+                  key={item.id}
+                  className="p-2 rounded-[10px] flex flex-col justify-between gap-2"
+                  style={{
+                    backgroundColor: 'var(--surface-1)',
+                    border: `1px solid ${isEquipped(item) ? 'var(--accent)' : 'var(--border-subtle)'}`,
+                  }}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <DecoratedAvatar
+                      size={32}
+                      imageUrl={avatarUrl}
+                      initials={initials}
+                      color={avatarColor}
+                      decorationId={item.bundleItems?.avatarDecorationId}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-[11.5px] font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                        {item.name}
+                      </div>
+                      <div className="text-[10px] tabular-nums" style={{ color: '#7AD498' }}>
+                        {score}% match
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewItem(item)}
+                      className="h-6 px-2 rounded-[6px] text-[10.5px] font-medium cursor-pointer hover:bg-[var(--surface-3)]"
+                      style={{ color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)' }}
+                    >
+                      Preview
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleEquip(item)}
+                      className="h-6 px-2.5 rounded-[6px] text-[10.5px] font-semibold cursor-pointer"
+                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+                    >
+                      {isEquipped(item) ? 'On' : 'Equip'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
 
           {/* Grid Header */}
           <div className="flex items-center justify-between gap-2 flex-wrap">
