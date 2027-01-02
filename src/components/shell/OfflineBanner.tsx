@@ -20,6 +20,7 @@ export function OfflineBanner() {
   const setScratchpadOpen = useOfflineStore((s) => s.setScratchpadOpen);
   const setLanModalOpen = useOfflineStore((s) => s.setLanModalOpen);
   const setGamesModalOpen = useOfflineStore((s) => s.setGamesModalOpen);
+  const authUserId = useAppStore((s) => s.authUserId ?? '');
 
   useEffect(() => {
     const flushVoiceDrafts = async (uid: string) => {
@@ -66,6 +67,22 @@ export function OfflineBanner() {
           break;
         }
         await removeOfflineVoiceDraft(d.id);
+        const dt = new Date(row.created_at as string);
+        const hh = String(dt.getHours()).padStart(2, '0');
+        const mm = String(dt.getMinutes()).padStart(2, '0');
+        useAppStore.getState().appendRemoteMessage({
+          id: row.id as string,
+          channelId: row.channel_id as string,
+          authorId: row.author_id as string,
+          content: '',
+          timestamp: dt.getTime(),
+          timeLabel: `${hh}:${mm}`,
+          dateLabel: dt.toLocaleDateString(),
+          isPinned: Boolean(row.is_pinned),
+          isEdited: Boolean(row.edited_at),
+          hasAttachment: true,
+          attachmentName: safeFile,
+        });
         uploaded++;
       }
       return uploaded;
@@ -74,7 +91,7 @@ export function OfflineBanner() {
     const sync = () => {
       const offline = !navigator.onLine;
       setIsOffline(offline);
-      const uid = useAppStore.getState().authUserId ?? '';
+      const uid = authUserId;
       void listOfflineOutbox(uid).then((q) => setOutboxCount(q.length + listOfflineVoiceDrafts(undefined, uid).length));
       if (!offline && uid && isUuid(uid)) {
         void flushOfflineOutbox(async (entry) => {
@@ -113,7 +130,7 @@ export function OfflineBanner() {
       window.removeEventListener('online', sync);
       window.removeEventListener('offline', sync);
     };
-  }, [setIsOffline, setOutboxCount]);
+  }, [authUserId, setIsOffline, setOutboxCount]);
 
   if (!isOffline && outboxCount === 0) return null;
 

@@ -161,7 +161,6 @@ async function invokeVoiceModAction(
       ...(opts?.muted !== undefined ? { muted: opts.muted } : {}),
       ...(opts?.targetChannelId ? { targetChannelId: opts.targetChannelId } : {}),
     },
-    headers: { 'x-region': 'ap-south-1' },
   });
   if (error) {
     return { ok: false, error: await extractFunctionError(error, `Voice ${action} failed`) };
