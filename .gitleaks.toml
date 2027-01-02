@@ -1,0 +1,15 @@
+title = "LiteCord gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist strictly the 2 verified false-positive localStorage key-name constants"
+paths = [
+  '''src/lib/privacy\.ts$''',
+  '''src/features/emoji/EmojiPicker\.tsx$''',
+]
+regexes = [
+  '''lc\.quietHours\.v1''',
+  '''lc\.favoriteGifs\.v1''',
+]

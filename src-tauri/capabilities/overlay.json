@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "Minimal least-privilege capability for the click-through in-game voice overlay window",
+  "windows": ["overlay"],
+  "permissions": [
+    "core:event:default"
+  ]
+}

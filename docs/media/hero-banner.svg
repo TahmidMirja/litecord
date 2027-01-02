@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="LiteCord v1.4.0 — Calm, Ultra-Light Open-Source Voice, Video & Chat">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090B10"/>
+      <stop offset="50%" stop-color="#0F131B"/>
+      <stop offset="100%" stop-color="#0A0D13"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx="28%" cy="30%" r="48%">
+      <stop offset="0%" stop-color="#4F7DF3" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#4F7DF3" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="76%" cy="72%" r="42%">
+      <stop offset="0%" stop-color="#23A559" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#23A559" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5B88FF"/>
+      <stop offset="100%" stop-color="#3B63D6"/>
+    </linearGradient>
+    <linearGradient id="textAccent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7BA2FF"/>
+      <stop offset="55%" stop-color="#4F7DF3"/>
+      <stop offset="100%" stop-color="#4ADE80"/>
+    </linearGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#FFFFFF" fill-opacity="0.06"/>
+    </pattern>
+    <style>
+      @keyframes pulseGlow {
+        0%, 100% { opacity: 0.72; }
+        50% { opacity: 1; }
+      }
+      @keyframes floatBadge {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-4px); }
+      }
+      @keyframes sweep {
+        0% { transform: translateX(-120%); }
+        100% { transform: translateX(220%); }
+      }
+      .glow-anim { animation: pulseGlow 5s ease-in-out infinite; }
+      .float-anim { animation: floatBadge 4.5s ease-in-out infinite; }
+      .sweep-anim { animation: sweep 7s ease-in-out infinite; }
+      .title { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+      .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+    </style>
+  </defs>
+
+  <!-- Base Dark Obsidian Glass Card -->
+  <rect width="1200" height="320" rx="22" fill="url(#bg)"/>
+  <rect width="1200" height="320" rx="22" fill="url(#dots)"/>
+  <rect class="glow-anim" width="1200" height="320" rx="22" fill="url(#glowA)"/>
+  <rect class="glow-anim" width="1200" height="320" rx="22" fill="url(#glowB)"/>
+
+  <!-- Subtle animated glass light sweep -->
+  <g clip-path="url(#clipCard)">
+    <rect class="sweep-anim" x="0" y="0" width="260" height="320" fill="#FFFFFF" fill-opacity="0.03" transform="skewX(-22)"/>
+  </g>
+  <clipPath id="clipCard">
+    <rect width="1200" height="320" rx="22"/>
+  </clipPath>
+
+  <!-- Subtle glass border -->
+  <rect x="0.75" y="0.75" width="1198.5" height="318.5" rx="21.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5"/>
+
+  <!-- Left: Official Geometric LiteCord BrandMark -->
+  <g class="float-anim" transform="translate(88, 92)">
+    <rect x="-10" y="-10" width="156" height="156" rx="38" fill="#4F7DF3" fill-opacity="0.16"/>
+    <rect width="136" height="136" rx="32" fill="url(#brandGrad)"/>
+    <rect x="1" y="1" width="134" height="134" rx="31" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2"/>
+    <!-- Clean LC geometric mark -->
+    <path d="M38 36 V92 C38 97.5 42.5 102 48 102 H92" fill="none" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M96 50 A22 22 0 1 0 96 76" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round"/>
+    <circle cx="98" cy="63" r="6" fill="#4ADE80"/>
+  </g>
+
+  <!-- Right: Typography & Pills -->
+  <g transform="translate(268, 94)">
+    <text class="title" x="0" y="54" font-size="68" font-weight="800" letter-spacing="-2" fill="#EEF0F4">Lite<tspan fill="url(#textAccent)">Cord</tspan></text>
+    <rect x="304" y="16" width="84" height="30" rx="15" fill="#4F7DF3" fill-opacity="0.18" stroke="#4F7DF3" stroke-opacity="0.45"/>
+    <text class="mono" x="346" y="36" text-anchor="middle" font-size="14" font-weight="600" fill="#93B4FF">v1.4.0</text>
+
+    <text class="title" x="0" y="96" font-size="22" font-weight="500" fill="#B6BDCB">
+      Calm, ultra-light, open-source voice, video &amp; chat — built for everyday PCs.
+    </text>
+
+    <!-- Feature Pills -->
+    <g transform="translate(0, 124)">
+      <rect x="0" y="0" width="192" height="34" rx="17" fill="#23A559" fill-opacity="0.15" stroke="#23A559" stroke-opacity="0.4"/>
+      <text class="title" x="96" y="22" text-anchor="middle" font-size="13" font-weight="600" fill="#4ADE80">100% Free Forever</text>
+
+      <rect x="206" y="0" width="218" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.14"/>
+      <text class="title" x="315" y="22" text-anchor="middle" font-size="13" font-weight="600" fill="#DCE2EE">Bring Your Own Backend</text>
+
+      <rect x="438" y="0" width="210" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.14"/>
+      <text class="title" x="543" y="22" text-anchor="middle" font-size="13" font-weight="600" fill="#DCE2EE">Offline + Local LAN P2P</text>
+
+      <rect x="662" y="0" width="176" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.14"/>
+      <text class="title" x="750" y="22" text-anchor="middle" font-size="13" font-weight="600" fill="#DCE2EE">Built in Bangladesh</text>
+    </g>
+  </g>
+</svg>

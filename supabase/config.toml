@@ -1,0 +1,30 @@
+project_id = "litecord"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 17
+
+[auth]
+enabled = true
+enable_signup = true
+enable_anonymous_sign_ins = false
+site_url = "http://localhost:1420"
+additional_redirect_urls = ["litecord://auth/callback"]
+jwt_expiry = 3600
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+
+[functions.livekit-token]
+verify_jwt = true
