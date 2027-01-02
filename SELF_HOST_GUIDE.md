@@ -1,151 +1,198 @@
-# LiteCord Self-Hosting Guide (100% Free Tier · 5 Minutes)
+# LiteCord v1.4.1 — Visual Self-Host & Local LAN Guide (Zero-Confusion Edition)
 
-LiteCord uses a **Bring Your Own Backend (BYOB)** model. You own your database, your messages, your media storage, and your voice rooms — **zero third-party tracking, zero subscriptions, zero ads.**
+> **Never used Supabase or LiveKit before?** No problem! Every single click, button, and command is written out step-by-step below with clean annotated visuals and real LiteCord screenshots.
 
-- **Only ONE person (the Admin)** needs to follow this guide.
-- Everyone else (your friends / community) just downloads `LiteCord_1.4.0_x64-setup.exe`, pastes your **1-Click Friend Invite Code**, and joins in **30 seconds**.
-
-> **Security Rule:** LiveKit API keys & secrets **NEVER** go inside the desktop app. They live strictly inside **Supabase Edge Function Secrets** on the server.
-
----
-
-## Architecture Overview
-
-1. **Supabase (Free Tier):** Auth, Postgres database, Realtime messaging/presence, Storage buckets, and Edge Functions.
-2. **LiveKit Cloud (Free Tier):** Real-time WebRTC audio, camera, and free `1080p 60fps` / `Source` screen sharing.
-3. **LiteCord Desktop App (Windows 10/11):** Connects straight to your Supabase project using your public Anon Key.
+<div align="center">
+  <img src="docs/media/setup-walkthrough-preview.gif" alt="LiteCord v1.4.1 — 60-Second Setup Walkthrough Preview" width="760" />
+  <br />
+  <sub>
+    <a href="https://github.com/TahmidMirja/litecord/releases/download/v1.4.1/LiteCord-v1.4.1-Setup-Walkthrough.mp4"><strong>▶ Watch Full 60s Setup Walkthrough Video (1080p60 MP4)</strong></a>
+    &nbsp;·&nbsp;
+    <a href="https://github.com/TahmidMirja/litecord/releases/latest/download/LiteCord_1.4.1_x64-setup.exe"><strong>Download LiteCord_1.4.1_x64-setup.exe</strong></a>
+  </sub>
+</div>
 
 ---
 
-## Step 1 — Create a Free Supabase Project
+## Quick Path Selector (Pick Your Situation)
 
-1. Go to [supabase.com](https://supabase.com) and create a free account.
-2. Click **New Project**:
-   - Name: e.g. `LiteCord-Squad`
-   - Region: pick the closest region to your friends (e.g., **Mumbai `ap-south-1`** for South Asia)
-   - Save your database password somewhere safe.
-3. Once ready, open **Project Settings → API** and copy:
-   - **Project URL** (`https://<YOUR_PROJECT_REF>.supabase.co`)
-   - **Project Ref** (the 20-character ID in the URL)
-   - **`anon` `public` Key** (NEVER copy or share the `service_role` key!)
+| Who are you? | Time needed | Internet required? | Follow |
+|---|---:|---|---|
+| **Group Admin** (host your own free private LiteCord) | **~5 minutes** | Yes (once) | **[Part A](#part-a--group-admin-setup-5-minutes-100-free-tier)** |
+| **Friend Joining** (got an invite code from your admin) | **~30 seconds** | Yes | **[Part B](#part-b--friends-joining-your-squad-30-seconds-zero-coding)** |
+| **Same Home / Office / Wi-Fi / Hotspot** (LAN party, family, roommates) | **~10 seconds** | **NO (0 internet!)** | **[Part C](#part-c--home--office--same-router-local-lan-mode-10-seconds-zero-internet)** |
+| **Solo Offline** (notes, whiteboard, mini-games) | **Instant** | **NO (0 internet!)** | **[Part D](#part-d--offline-power-tools--where-local-data-is-saved)** |
 
 ---
 
-## Step 2 — Run the Complete Database Schema (1 File)
+## Part A — Group Admin Setup (5 Minutes, 100% Free Tier)
 
-### Option A — Easy Browser Setup (Zero CLI)
-1. In your Supabase dashboard, open **SQL Editor → New Query**.
-2. Open [`supabase/migrations/0001_litecord_full_schema.sql`](supabase/migrations/0001_litecord_full_schema.sql) from this repository, copy the entire file, and paste it into the SQL Editor.
-3. Click **Run**.
-   - This creates all tables, enums, indexes, RPC functions, triggers, strict Row Level Security (RLS) policies, Realtime publication tables, and Storage buckets + Storage RLS policies.
-   - Contains **zero** personal rows, emails, or secrets.
+You only do this **once**. After setup, you own a full private LiteCord instance with **unlimited servers, channels, roles, 122 free cosmetics, accounts, voice, video, and 1080p60 screen sharing**.
 
-### Option B — 1-Command Automated Script (Recommended)
-Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then run:
+### Step 1 — Download & Install LiteCord
+1. Open **[GitHub Releases → Latest](https://github.com/TahmidMirja/litecord/releases/latest)**.
+2. Click **`LiteCord_1.4.1_x64-setup.exe`** (`~5.7 MiB`) to download.
+3. Run the installer.
+   - *If Windows SmartScreen pops up:* click **`More info`** → **`Run anyway`**. *(Standard for new indie open-source executables without a paid code-signing certificate.)*
 
-**Windows (PowerShell):**
-```powershell
-.\scripts\setup-backend.ps1
-```
+### Step 2 — Create a Free Supabase Project (~60 seconds)
+1. Go to **[supabase.com](https://supabase.com)** and click **`Start your project`**.
+2. Click **`Continue with GitHub`** to sign in (free — no credit card required).
+3. Click **`New Project`**.
+4. Choose your Organization, type a **Project Name** (e.g. `my-squad-litecord`), enter a strong **Database Password** (save it somewhere safe), and pick the **nearest Region** (lowest ping!).
+5. Click **`Create new project`** and wait ~60 seconds until the dashboard finishes provisioning.
 
-**macOS / Linux:**
-```bash
-chmod +x scripts/setup-backend.sh
-./scripts/setup-backend.sh
-```
+### Step 3 — Run the 1-Click Database Schema
+1. In the left sidebar of Supabase, click **`SQL Editor`**.
+2. Click **`+ New query`**.
+3. Open **[`supabase/migrations/0001_litecord_full_schema.sql`](supabase/migrations/0001_litecord_full_schema.sql)** on GitHub and click **`Copy raw file`** (top-right of the file viewer).
+4. Paste everything into the Supabase SQL Editor and click **`Run`** (green button).
+5. Wait a few seconds until you see **`Success. No rows returned`**. *(All 67 tables, RLS security policies, Realtime sync, and Storage buckets — including the 5 MB `soundboard` bucket — are now created! The script is 100% idempotent, so it is safe to run again if needed.)*
 
-The script interactively prompts for your Supabase Project Ref, public Anon Key, and LiveKit Cloud credentials, then automatically:
-1. Links your project (`supabase link`)
-2. Pushes the schema (`supabase db push`)
-3. Stores LiveKit secrets safely inside Supabase (`supabase secrets set`)
-4. Deploys all Edge Functions (`livekit-token`, `livekit-mod`, `webhook`)
-5. Prints your ready-to-paste **1-Click Friend Invite Code** (`litecord-cfg:...`)!
+<p align="center">
+  <img src="docs/media/guide/step1-supabase-sql.png" alt="Annotated guide: Run 0001_litecord_full_schema.sql in Supabase SQL Editor" width="100%" />
+</p>
+
+### Step 4 — Find Your 2 Public Keys
+1. Click **`Project Settings`** (the gear icon at the bottom-left of the Supabase sidebar).
+2. Click **`API`**.
+3. Copy these **2 public values** into a temporary notepad:
+   - **`Project URL`** — looks like `https://your-project-ref.supabase.co`
+   - **`anon` / `public` key** — long JWT string safe for the desktop app
+
+> **SECURITY WARNING:** **NEVER copy the `service_role` secret key (or any `sb_secret_...` key)!** That key bypasses all database security. LiteCord automatically detects and blocks `service_role` / `sb_secret_` keys if pasted by mistake.
+
+<p align="center">
+  <img src="docs/media/guide/step2-supabase-api-keys.png" alt="Annotated guide: Copy Project URL and anon public key, never service_role" width="100%" />
+</p>
+
+### Step 5 — Add Free LiveKit Cloud (Voice, Video & 1080p60 Screen Share)
+1. Go to **[cloud.livekit.io](https://cloud.livekit.io)** and create a free account.
+2. Click **`Create Project`** (pick a friendly name like `litecord-voice`).
+3. In the left sidebar, click **`Settings`** → **`Keys`** → **`Add New Key`**.
+4. Copy these 3 values (they go into **Supabase Secrets ONLY**, never into the desktop `.exe`!):
+   - **`WebSocket URL`** (`wss://your-app.livekit.cloud`)
+   - **`API Key`**
+   - **`API Secret`**
+
+### Step 6 — Deploy Edge Functions (1 Command — or Dashboard Fallback)
+
+**Option 1 — 1-Command Automated Setup (Recommended):**
+Clone or download this repository, open a terminal inside the folder, and run:
+
+- **Windows (PowerShell):**
+  ```powershell
+  .\scripts\setup-backend.ps1
+  ```
+- **macOS / Linux (Bash):**
+  ```bash
+  bash scripts/setup-backend.sh
+  ```
+
+The script links your Supabase project, pushes the schema, sets `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` securely, deploys all 3 Edge Functions (`livekit-token`, `livekit-mod`, and `webhook --no-verify-jwt`), and **prints your ready-to-paste 1-Click Friend Invite Code**!
+
+**Option 2 — Manual Fallback:**
+1. In Supabase Dashboard, go to **`Edge Functions`** → **`Secrets`**.
+2. Add `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET`.
+3. Deploy all 3 functions via Supabase CLI:
+   ```bash
+   supabase functions deploy livekit-token
+   supabase functions deploy livekit-mod
+   supabase functions deploy webhook --no-verify-jwt
+   ```
+
+<p align="center">
+  <img src="docs/media/guide/step3-livekit-secrets.png" alt="Annotated diagram: LiveKit Cloud keys go into Supabase Edge Function Secrets" width="100%" />
+</p>
+
+### Step 7 — Connect LiteCord & Create Your Admin Account
+1. Launch **LiteCord**.
+2. Click the **`Your Own Supabase`** tab.
+3. Fill in:
+   - **Server Display Name** (e.g. `Squad HQ`)
+   - **Supabase Project URL** (from Step 4)
+   - **Supabase Public Anon Key** (from Step 4)
+4. Click **`Test Connection`** — look for the green **`Connected (XX ms)!`** confirmation.
+5. Click **`Save & Connect`** → **Sign Up** with your email, display name, and `@username`!
+
+*Need a quick refresher without leaving the app? Click **`SELF_HOST_GUIDE.md`** right inside LiteCord to open the interactive **4-Tab In-App Visual Setup Guide**.*
+
+<p align="center">
+  <img src="docs/media/guide/step4-litecord-connect.png" alt="Real screenshot: LiteCord Server Setup Wizard Your Own Supabase tab" width="100%" />
+</p>
+
+### Step 8 — Invite Your Friends in 1 Click (Plain or Password-Locked!)
+1. Inside LiteCord, open **`Settings`** (gear icon bottom-left) → **`My Account`** → **`Server Connection`**.
+2. Choose how to share your backend:
+   - **Standard Squad Invite (`litecord-cfg:...`):** Click **`Copy 1-Click Friend Invite Code`** so friends paste once and connect instantly.
+   - **Personal Encrypted Backup (`litecord-locked:...`):** Toggle **`Protect with Passphrase`**, enter a passphrase (min 4 chars), and click **`Copy Password-Locked Code`**. Encrypted with **AES-GCM-256 + PBKDF2 (100,000 iterations)** so you can safely unlock your private instance on any PC without exposing your URL or key!
+3. After friends sign in, send them an **in-app server invite link** (`litecord://invite/CODE` or right-click server → **Invite People**) so they join your community channel directly.
 
 ---
 
-## Step 3 — Create a Free LiveKit Cloud Project
+## Part B — Friends Joining Your Squad (30 Seconds, Zero Coding)
 
-1. Go to [cloud.livekit.io](https://cloud.livekit.io) and sign up (generous free tier included).
-2. Create a new project (choose a region near your users).
-3. Open **Settings → Keys** and copy:
-   - **WebSocket URL** (`wss://your-project.livekit.cloud`)
-   - **API Key**
-   - **API Secret**
+1. Download and install **[`LiteCord_1.4.1_x64-setup.exe`](https://github.com/TahmidMirja/litecord/releases/latest/download/LiteCord_1.4.1_x64-setup.exe)**. *(If SmartScreen shows, click `More info` → `Run anyway`.)*
+2. Leave LiteCord on the **`Friend Invite Code`** tab and paste the code your admin sent you:
+   - Plain `litecord-cfg:...` codes show a green server preview instantly.
+   - Password-locked `litecord-locked:...` codes **automatically reveal a Passphrase input box** — type the passphrase to unlock in memory.
+3. Click **`Connect to Server`** (or **`Unlock & Connect`**) → **Sign Up** → accept your friend’s server invite code and jump right into voice, video & chat!
 
----
-
-## Step 4 — Deploy Edge Functions & Set LiveKit Secrets
-
-*(Skip this step if you already ran `scripts/setup-backend.ps1` or `.sh`!)*
-
-```bash
-supabase login
-supabase link --project-ref <YOUR_PROJECT_REF>
-
-supabase secrets set \
-  LIVEKIT_URL=wss://your-project.livekit.cloud \
-  LIVEKIT_API_KEY=your_api_key \
-  LIVEKIT_API_SECRET=your_api_secret
-
-supabase functions deploy livekit-token
-supabase functions deploy livekit-mod
-supabase functions deploy webhook
-```
+<p align="center">
+  <img src="docs/media/guide/step5-friend-invite-code.png" alt="Real screenshot: Paste Friend Invite Code or unlock a password-locked AES-GCM-256 code" width="100%" />
+</p>
 
 ---
 
-## Step 5 — Connect LiteCord & Share Your 1-Click Friend Code
+## Part C — Home / Office / Same-Router Local LAN Mode (10 Seconds, Zero Internet)
 
-1. Download and install **`LiteCord_1.4.0_x64-setup.exe`** from [Releases](https://github.com/TahmidMirja/litecord/releases/latest).
-2. On first launch, the **Connect Your Own Server** wizard opens automatically.
-3. Switch to the **Your Own Supabase** tab, enter:
-   - **Server Display Name** (e.g., `Squad HQ`)
-   - **Supabase Project URL** (`https://<YOUR_PROJECT_REF>.supabase.co`)
-   - **Supabase Public Anon Key**
-4. Click **Test Connection** → verify green latency badge → click **Save & Connect**.
-5. Sign up and create your account!
-6. Open **Settings → My Account → Copy 1-Click Friend Invite Code** (or copy it from the Login screen footer).
-7. Send that single `litecord-cfg:...` string to your friends!
-   - It contains **ONLY** `{ name, supabaseUrl, supabaseAnonKey }` — safe to share with invited members, **zero** LiveKit keys or admin secrets inside.
+Perfect for families, roommates, classrooms, or LAN parties on the **same Wi-Fi router or mobile hotspot** — **no Supabase account and no internet required!**
 
----
+1. Open LiteCord → click the **`Offline / Local LAN`** tab → click **`Continue Offline / LAN Mode`** → click **`Local LAN Mode`**.
+2. Click **`Enable LAN`** on both PCs.
+3. **First time on Windows Defender Firewall:** check **`Private networks`** and click **`Allow access`**. *(Windows blocks local PC-to-PC discovery until you allow it once on your private Wi-Fi.)*
+4. Wait ~2 seconds for nearby PCs to appear automatically under **`Nearby LiteCord PCs`** — **OR** if your router isolates Wi-Fi clients (AP Isolation), click **`Copy Local IP`** (e.g. `192.168.1.14:47892`) on PC 2 and paste it into **`Direct IP`** on PC 1.
+5. Type the other PC’s **4-digit pairing PIN** and click **`Pair`**. The other person sees a prompt with **`Decline` (LEFT)** and **`Allow` (RIGHT)** — click **`Allow`**. A cryptographically random **256-bit per-peer session token** is automatically exchanged so both PCs can chat and send files two-way up to **25 MB**!
+6. Click **`Open Saved Files Folder`** at the bottom-right anytime to view received files safely inside your app-data `lan_drops/` directory (all filenames strictly sanitized — zero path traversal!).
 
-## Step 6 — Optional: Supabase Auth Settings
-
-- Under **Authentication → URL Configuration**:
-  - Set Site URL to `litecord://auth/callback` (or your web redirect URL).
-- Under **Authentication → Providers → Email**:
-  - Keep **Confirm Email** ON for public servers, or toggle it OFF for tiny private friend groups if you don't want email verification links.
-- Under **Database → Replication**:
-  - Confirm `messages`, `message_reactions`, `direct_messages`, `channels`, `voice_states`, and `friendships` appear under `supabase_realtime` (the SQL file configures this automatically).
+<p align="center">
+  <img src="docs/media/guide/step6-local-lan-mode.png" alt="Real screenshot: LiteCord Local LAN Mode with Local IP, 4-digit PIN, Decline/Allow gate, and Open Saved Files Folder" width="100%" />
+</p>
 
 ---
 
-## Local LAN Mode (Zero Internet) & Windows Firewall
+## Part D — Offline Power Tools & Where Local Data Is Saved
 
-LiteCord's **Local LAN Mode** lets two PCs on the same Wi-Fi or mobile hotspot chat and transfer files (up to `25 MB`, sanitized filenames, **4-digit pairing PIN + explicit Allow/Decline gate**) with **zero internet and zero Supabase backend**.
+Everything below works smoothly with **`navigator.onLine === false`** and **no server configured**:
 
-If nearby PCs don't appear automatically on Windows:
-1. Open **Windows Security → Firewall & network protection → Allow an app through firewall**.
-2. Make sure **LiteCord** is checked for **Private** networks.
-3. Default LAN ports used only when you explicitly turn LAN Mode **ON**:
-   - **UDP `47891`** (local subnet discovery beacon)
-   - **TCP `47892`** (paired chat & binary file transfer)
-4. Or type your friend's local IP (e.g. `192.168.1.25`) directly in the LAN modal.
+| Offline Tool | What works without internet | Where it persists |
+|---|---|---|
+| **Offline Scratchpad Notes** | Create/delete notes, English + বাংলা Markdown, interactive checklists, Send to Chat when back online | `localStorage` (`lc.offlineScratchpad.v1`) |
+| **Whiteboard Studio** | Pen, shapes, sticky notes, smart arrows, mind maps, Export **PNG (1x/2x)**, **Safe SVG**, **JSON** & Import JSON | Auto-saved locally (`lc.wb.offline.*`) + synced to Supabase on reconnect |
+| **Offline Message Outbox** | Queued messages show **`Queued (Offline)`** with inline **`Edit`** and **`Cancel`** buttons, auto-sent FIFO on reconnect | Async Rust SQLite (`cache.db` → `offline_outbox`) |
+| **Keep Available Offline** | Right-click chat images/audio/files to pin locally (up to 15 MB each) with an **`Offline`** badge | Rust `MediaCache` directory inside app-data |
+| **Offline Voice Memo Queue** | Record voice memos offline and queue them automatically; auto-uploads & posts on reconnect | Rust `MediaCache` + local draft index |
+| **Offline Mini-Games** | Typing Test (EN/BN), 2048 w/ Undo, Tic-Tac-Toe vs smart AI | Persistent high scores (`lc.offlineGameScores.v1`) |
+| **Online-Only Features** | Voice transcription (`SpeechRecognition`), Live Captions, cloud calls | Calm `"Requires internet"` tooltip — zero crashes or error spam |
 
 ---
 
-## Troubleshooting
+## Part E — Troubleshooting Cheat Sheet
 
-| Issue | Fix |
+| Symptom | Exact Fix |
 |---|---|
-| `Test Connection` returns timeout / unreachable | Verify URL starts with `https://` and has no `/rest/v1` suffix. Check that your Supabase project isn't paused (free tier pauses after 7 days of zero activity). |
-| `SECURITY BLOCK: service_role key` | You pasted the secret `service_role` key instead of the public `anon` key. Copy the **`anon` `public`** key from Project Settings → API. |
-| Voice call fails with `Could not obtain LiveKit room token` | Make sure `livekit-token` Edge Function is deployed AND `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` are set in Supabase Edge Function Secrets. |
-| Invite code rejected | Make sure the full `litecord-cfg:...` string was copied without missing trailing characters. |
-| Want to switch servers | Go to **Settings → My Account → Switch / Disconnect Server** (or click `Switch Server` in the Login footer). |
-| Need zero-server mode | On the first-run wizard click **Offline / Local LAN → Continue Offline / LAN Mode**. |
+| **Friend doesn’t appear in Local LAN Mode** | Ensure both PCs are on the same Wi-Fi/hotspot, click **Allow access** for Private networks in Windows Firewall, or click **Copy Local IP** and use **Direct IP** connect. |
+| **`service_role` / `sb_secret_` blocked error** | Go to Supabase → **Project Settings** → **API** and copy the public **`anon` / `public`** key instead. |
+| **Voice call or 1080p60 screen share fails** | Confirm `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` are set in Supabase **Edge Functions → Secrets** and run: `supabase functions deploy livekit-token && supabase functions deploy livekit-mod && supabase functions deploy webhook --no-verify-jwt`. |
+| **External webhook returns HTTP 401** | Re-deploy `webhook` with `--no-verify-jwt` (`supabase/config.toml` already sets `verify_jwt = false` in `v1.4.1`). |
+| **Switching between my server and a friend’s server** | Use the **Saved Servers Quick-Switch** list in **Settings → My Account → Server Connection** (or inside the Server Setup Wizard). Old sessions & SQLite cache clear automatically on switch. |
+| **Soundboard MP3 upload fails on old schema** | Re-run the latest `0001_litecord_full_schema.sql` — it updates the `soundboard` bucket to **5 MB** with full MP3/WAV/M4A/AAC/FLAC/WebM/OGG support. |
+| **Test Connection times out (7s)** | Check internet connection, ensure the URL starts with `https://`, and verify your free Supabase project is not paused. |
 
 ---
 
-*Built by **Tahmid Mirja** · Founder of Orix Automation · Made in Bangladesh · MIT License*
+## Security & Open-Source Guarantee
+
+- **Zero personal backend baked in** (`EXE_PERSONAL_REF_COUNT=0`, `DIST_PERSONAL_LEAKS=0`).
+- **Zero secrets in the desktop app** — LiveKit keys stay strictly inside Supabase Edge Function Secrets.
+- **Zero paywalls forever** — MIT Licensed, built in Bangladesh 🇧🇩.

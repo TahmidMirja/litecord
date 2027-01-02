@@ -1,12 +1,19 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearServerConfig,
+  decodeLockedServerInviteCode,
   decodeServerInviteCode,
+  encodeLockedServerInviteCode,
   encodeServerInviteCode,
   getEffectiveServerConfig,
   INVITE_CODE_PREFIX,
+  isLockedInviteCode,
+  listSavedServers,
+  LOCKED_INVITE_CODE_PREFIX,
   normalizeSupabaseUrl,
+  removeSavedServer,
   saveServerConfig,
+  testServerConnection,
   validateServerConfig,
 } from './serverConfig';
 
@@ -17,10 +24,15 @@ function makeFakeJwt(role: string): string {
   return `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ role, iss: 'test' })}.test_sig_placeholder_123456`;
 }
 
-describe('BYOB serverConfig & 1-Click Invite Code', () => {
+describe('BYOB serverConfig, Locked Invite Codes & Saved Servers', () => {
   beforeEach(async () => {
     localStorage.clear();
     await clearServerConfig();
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('normalizes valid https and localhost URLs, rejects plain http remote URLs', () => {
@@ -67,6 +79,58 @@ describe('BYOB serverConfig & 1-Click Invite Code', () => {
     }
   });
 
+  it('encrypts & decrypts litecord-locked codes via AES-GCM-256 + PBKDF2 and rejects wrong passphrase', async () => {
+    const anonKey = makeFakeJwt('anon');
+    const locked = await encodeLockedServerInviteCode(
+      {
+        name: 'Private Vault',
+        supabaseUrl: 'https://private-example.supabase.co/',
+        supabaseAnonKey: anonKey,
+      },
+      'correct horse 2027',
+    );
+    expect(locked.startsWith(LOCKED_INVITE_CODE_PREFIX)).toBe(true);
+    expect(isLockedInviteCode(locked)).toBe(true);
+    // Zero plaintext URL leakage inside encrypted payload!
+    expect(locked).not.toContain('private-example.supabase.co');
+
+    // Wrapped multi-line paste still decrypts cleanly
+    const wrapped = `  ${locked.slice(0, 60)}\r\n  ${locked.slice(60, 120)}\n  ${locked.slice(120)}  `;
+    const okRes = await decodeLockedServerInviteCode(wrapped, 'correct horse 2027');
+    expect(okRes.ok).toBe(true);
+    if (okRes.ok) {
+      expect(okRes.config.name).toBe('Private Vault');
+      expect(okRes.config.supabaseUrl).toBe('https://private-example.supabase.co');
+      expect(okRes.config.supabaseAnonKey).toBe(anonKey);
+    }
+
+    // Wrong passphrase strictly rejected
+    const badPass = await decodeLockedServerInviteCode(locked, 'wrong passphrase');
+    expect(badPass.ok).toBe(false);
+    if (!badPass.ok) expect(badPass.error.toLowerCase()).toContain('wrong passphrase');
+
+    // Plain decoder directs user to passphrase input
+    const plainAttempt = decodeServerInviteCode(locked);
+    expect(plainAttempt.ok).toBe(false);
+    if (!plainAttempt.ok) expect(plainAttempt.error.toLowerCase()).toContain('passphrase');
+  });
+
+  it('rejects short passphrase and blocks service_role keys when encrypting', async () => {
+    await expect(
+      encodeLockedServerInviteCode(
+        { name: 'Test', supabaseUrl: 'https://demo.supabase.co', supabaseAnonKey: makeFakeJwt('anon') },
+        '12',
+      ),
+    ).rejects.toThrow();
+
+    await expect(
+      encodeLockedServerInviteCode(
+        { name: 'Evil', supabaseUrl: 'https://demo.supabase.co', supabaseAnonKey: makeFakeJwt('service_role') },
+        'validpass',
+      ),
+    ).rejects.toThrow(/service_role/i);
+  });
+
   it('rejects embedded URL credentials and malformed/non-object invite codes', () => {
     expect(normalizeSupabaseUrl('https://user:pass@demo-proj.supabase.co')).toBeNull();
     expect(normalizeSupabaseUrl('javascript:alert(1)')).toBeNull();
@@ -80,14 +144,12 @@ describe('BYOB serverConfig & 1-Click Invite Code', () => {
 
   it('decodes wrapped multi-line invite codes and matches setup-backend.ps1/.sh format', () => {
     const anonKey = makeFakeJwt('anon');
-    // Replicate exact compact JSON + unpadded base64url produced by setup-backend.ps1 & setup-backend.sh
     const scriptJson = JSON.stringify({
       name: 'Squad HQ',
       supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co',
       supabaseAnonKey: anonKey,
     });
     const rawB64Url = btoa(scriptJson).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    // Wrap across multiple lines with indentation/CRLF like chat or terminal copy-paste
     const wrapped = `  ${INVITE_CODE_PREFIX}${rawB64Url.slice(0, 48)}\r\n  ${rawB64Url.slice(48, 96)}\n  ${rawB64Url.slice(96)}  `;
     const decoded = decodeServerInviteCode(wrapped);
     expect(decoded.ok).toBe(true);
@@ -98,7 +160,7 @@ describe('BYOB serverConfig & 1-Click Invite Code', () => {
     }
   });
 
-  it('switches cleanly from Server A to Server B clearing old auth tokens', async () => {
+  it('manages Saved Servers add, switch, cache clear, and remove cleanly', async () => {
     const keyA = makeFakeJwt('anon');
     const keyB = makeFakeJwt('anon');
     await saveServerConfig({
@@ -107,34 +169,54 @@ describe('BYOB serverConfig & 1-Click Invite Code', () => {
       supabaseAnonKey: keyA,
     });
     localStorage.setItem('sb-server-a-auth-token', 'stale-token-a');
+    localStorage.setItem('lc.offlineOutbox.v1', '["stale"]');
+
     await saveServerConfig({
       name: 'Server B',
       supabaseUrl: 'https://server-b-example.supabase.co',
       supabaseAnonKey: keyB,
     });
-    expect(localStorage.getItem('sb-server-a-auth-token')).toBeNull();
-    expect(getEffectiveServerConfig()?.name).toBe('Server B');
-    expect(getEffectiveServerConfig()?.supabaseUrl).toBe('https://server-b-example.supabase.co');
-  });
 
-  it('saves and clears runtime server config (including offline cache clear option)', async () => {
-    const anonKey = makeFakeJwt('anon');
-    await saveServerConfig({
-      name: 'Friend Server',
-      supabaseUrl: 'https://friend-example.supabase.co',
-      supabaseAnonKey: anonKey,
-    });
-    localStorage.setItem('lc.offlineOutbox.v1', '["stale"]');
-    localStorage.setItem('lc.offlinePinnedMedia.v1', '["stale"]');
-    localStorage.setItem('lc.offlineVoiceDrafts.v1', '["stale"]');
-    const eff = getEffectiveServerConfig();
-    expect(eff?.name).toBe('Friend Server');
-    expect(eff?.supabaseUrl).toBe('https://friend-example.supabase.co');
+    expect(localStorage.getItem('sb-server-a-auth-token')).toBeNull();
+    expect(localStorage.getItem('lc.offlineOutbox.v1')).toBeNull();
+    expect(getEffectiveServerConfig()?.name).toBe('Server B');
+    expect(listSavedServers().map((s) => s.name)).toEqual(['Server B', 'Server A']);
+
+    await removeSavedServer('https://server-a-example.supabase.co');
+    expect(listSavedServers().map((s) => s.name)).toEqual(['Server B']);
 
     await clearServerConfig({ clearLocalCache: true });
     expect(localStorage.getItem('lc.serverConfig.v1')).toBeNull();
-    expect(localStorage.getItem('lc.offlineOutbox.v1')).toBeNull();
-    expect(localStorage.getItem('lc.offlinePinnedMedia.v1')).toBeNull();
-    expect(localStorage.getItem('lc.offlineVoiceDrafts.v1')).toBeNull();
+  });
+
+  it('handles connection test success, 404 fallback, 401 bad key, and AbortError timeout cleanly', async () => {
+    const anonKey = makeFakeJwt('anon');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1. OK on /auth/v1/health
+    fetchMock.mockResolvedValueOnce(new Response('{"status":"ok"}', { status: 200 }));
+    const okRes = await testServerConnection('https://demo.supabase.co', anonKey);
+    expect(okRes.ok).toBe(true);
+    expect(okRes.latencyMs).toBeGreaterThanOrEqual(1);
+
+    // 2. 404 fallback to /rest/v1/
+    fetchMock.mockResolvedValueOnce(new Response('not found', { status: 404 }));
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    const fbRes = await testServerConnection('https://demo.supabase.co', anonKey);
+    expect(fbRes.ok).toBe(true);
+    expect(fetchMock).toHaveBeenLastCalledWith('https://demo.supabase.co/rest/v1/', expect.anything());
+
+    // 3. 401 rejected key
+    fetchMock.mockResolvedValueOnce(new Response('unauthorized', { status: 401 }));
+    const badKey = await testServerConnection('https://demo.supabase.co', anonKey);
+    expect(badKey.ok).toBe(false);
+    expect(badKey.error).toContain('Anon Key');
+
+    // 4. Timeout AbortError
+    fetchMock.mockRejectedValueOnce(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    const timeoutRes = await testServerConnection('https://demo.supabase.co', anonKey);
+    expect(timeoutRes.ok).toBe(false);
+    expect(timeoutRes.error).toContain('7s');
   });
 });

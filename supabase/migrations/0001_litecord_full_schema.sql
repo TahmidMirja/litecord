@@ -7197,3 +7197,56 @@ on conflict (id) do update
 drop policy if exists "soundboard_delete_own" on storage.objects;
 create policy "soundboard_delete_own" on storage.objects for delete to authenticated
   using (bucket_id = 'soundboard' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- >>>>>>>>>>>>>>>>>>>> 0026_redeem_invite_polish.sql <<<<<<<<<<<<<<<<<<<<
+-- Case-insensitive invite redemption & avoid consuming an invite use when caller is already a member.
+create or replace function public.redeem_invite(p_code text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := (select auth.uid());
+  inv public.server_invites%rowtype;
+  v_inserted integer := 0;
+begin
+  if uid is null then raise exception 'Not authenticated'; end if;
+
+  select * into inv
+  from public.server_invites
+  where lower(code) = lower(trim(p_code))
+  for update;
+
+  if not found then raise exception 'Invite not found'; end if;
+  if inv.revoked_at is not null then raise exception 'Invite revoked'; end if;
+  if inv.expires_at is not null and inv.expires_at < now() then raise exception 'Invite expired'; end if;
+  if exists (
+    select 1 from public.server_bans b
+    where b.server_id = inv.server_id
+      and b.user_id = uid
+      and (b.expires_at is null or b.expires_at > now())
+  ) then
+    raise exception 'Banned from server';
+  end if;
+
+  if not exists (
+    select 1 from public.server_members m
+    where m.server_id = inv.server_id and m.user_id = uid
+  ) and inv.max_uses is not null and inv.uses >= inv.max_uses then
+    raise exception 'Invite maxed out';
+  end if;
+
+  insert into public.server_members (server_id, user_id)
+  values (inv.server_id, uid)
+  on conflict do nothing;
+
+  get diagnostics v_inserted = row_count;
+  if v_inserted > 0 then
+    update public.server_invites set uses = uses + 1 where code = inv.code;
+  end if;
+  return inv.server_id;
+end;
+$$;
+revoke execute on function public.redeem_invite(text) from public, anon;
+grant execute on function public.redeem_invite(text) to authenticated;

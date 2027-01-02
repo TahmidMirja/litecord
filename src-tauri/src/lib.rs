@@ -472,6 +472,41 @@ async fn lan_send_file(app: AppHandle, peer_ip: String, peer_port: u16, pin: Str
 }
 
 #[tauri::command]
+async fn lan_clear_messages(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<LanState>().clear_messages())
+        .await
+        .map_err(|e| format!("lan clear task: {e}"))?
+}
+
+#[tauri::command]
+async fn lan_open_drops_dir(app: AppHandle) -> Result<String, String> {
+    let app_clone = app.clone();
+    let dir = tauri::async_runtime::spawn_blocking(move || {
+        let d = app_clone.state::<LanState>().drops_dir();
+        let _ = std::fs::create_dir_all(&d);
+        d
+    })
+    .await
+    .map_err(|e| format!("lan drops dir task: {e}"))?;
+    let path_str = dir.to_string_lossy().into_owned();
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(&path_str)
+            .spawn()
+            .map_err(|e| format!("open drops folder: {e}"))?;
+    }
+    #[cfg(not(windows))]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        app.opener()
+            .open_path(&path_str, None::<&str>)
+            .map_err(|e| format!("open drops folder: {e}"))?;
+    }
+    Ok(path_str)
+}
+
+#[tauri::command]
 async fn probe_ping_ms(host: String, port: u16) -> Result<u64, String> {
     // CRITICAL: Run DNS + TCP handshake OFF the main UI thread so slow/offline networks
     // can NEVER freeze Windows window controls (Close / Minimize / Maximize / Settings).
@@ -687,6 +722,8 @@ pub fn run() {
             lan_respond_pair,
             lan_send_chat,
             lan_send_file,
+            lan_clear_messages,
+            lan_open_drops_dir,
             probe_ping_ms,
             load_server_config,
             save_server_config,

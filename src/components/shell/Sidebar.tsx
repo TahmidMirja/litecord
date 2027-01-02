@@ -473,8 +473,16 @@ export function Sidebar({ forceVisible = false, onNavigate }: SidebarProps) {
     setInviteLoading(true);
     try {
       const existing = await fetchServerInvitesRemote(server.id);
-      if (existing.length > 0 && existing[0].code) {
-        setInviteCode(existing[0].code);
+      const now = Date.now();
+      const usable = existing.find(
+        (inv) =>
+          inv.code &&
+          !inv.revoked_at &&
+          (!inv.expires_at || new Date(inv.expires_at).getTime() > now) &&
+          (inv.max_uses === null || inv.uses < inv.max_uses),
+      );
+      if (usable?.code) {
+        setInviteCode(usable.code);
       } else {
         const created = await createServerInviteRemote(server.id, null, null);
         setInviteCode(created?.code ?? '');
@@ -1338,8 +1346,16 @@ export function Sidebar({ forceVisible = false, onNavigate }: SidebarProps) {
     };
   };
 
+  const validPingMs = Number.isFinite(pingMs) && pingMs > 0 ? Math.round(pingMs) : null;
+  const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   const pingColor =
-    pingMs < 80 ? 'var(--status-online)' : pingMs < 150 ? 'var(--status-idle)' : 'var(--status-dnd)';
+    isBrowserOffline || validPingMs === null
+      ? 'var(--text-muted)'
+      : validPingMs < 80
+        ? 'var(--status-online)'
+        : validPingMs < 150
+          ? 'var(--status-idle)'
+          : 'var(--status-dnd)';
 
   const hasServerBanner = Boolean(
     viewMode === 'servers' && server?.bannerUrl && bannerFailedUrl !== server.bannerUrl,
@@ -2457,7 +2473,7 @@ export function Sidebar({ forceVisible = false, onNavigate }: SidebarProps) {
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: pingColor }} />
                       <span className="truncate">Voice connected</span>
                       <span className="tabular-nums text-[11px] font-medium shrink-0 whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
-                        {pingMs} ms
+                        {isBrowserOffline ? 'Offline' : validPingMs !== null ? `${validPingMs} ms` : 'Measuring…'}
                       </span>
                     </div>
                     <div className="text-[12px] truncate" style={{ color: 'var(--text-secondary)' }}>

@@ -1831,25 +1831,50 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!hasServerConfig) {
+      useAppStore.getState().setPingSample(0, 0, 0);
+      return;
+    }
     const host = getSupabaseHost();
-    if (!host) return;
+    if (!host) {
+      useAppStore.getState().setPingSample(0, 0, 0);
+      return;
+    }
     let pingInFlight = false;
     const probe = async () => {
       if (pingInFlight) return;
       const st = useAppStore.getState();
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        st.setPingSample(0, 0, 0);
+        return;
+      }
       if (document.hidden || st.sleeping) return;
       pingInFlight = true;
       try {
         const ms = await probePingMs(host, 443);
-        if (ms !== null) st.setPingSample(ms, Math.max(1, Math.round(ms * 0.08)), 0);
+        if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0) {
+          st.setPingSample(Math.round(ms), Math.max(1, Math.round(ms * 0.08)), 0);
+        } else {
+          st.setPingSample(0, 0, 0);
+        }
+      } catch {
+        st.setPingSample(0, 0, 0);
       } finally {
         pingInFlight = false;
       }
     };
+    const onOffline = () => useAppStore.getState().setPingSample(0, 0, 0);
+    const onOnline = () => void probe();
     void probe();
     const timer = window.setInterval(() => void probe(), potatoMode ? 15000 : 8000);
-    return () => window.clearInterval(timer);
-  }, [potatoMode]);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [hasServerConfig, potatoMode]);
 
   useEffect(() => {
     let telInFlight = false;
