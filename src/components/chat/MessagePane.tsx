@@ -2505,9 +2505,9 @@ export function MessagePane({
           });
           setVoiceRecorderOpen(false);
           const allDrafts = listOfflineVoiceDrafts(undefined, authUserId ?? undefined);
-          useOfflineStore.getState().setOutboxCount(
-            useOfflineStore.getState().outboxCount + (allDrafts.length > 0 ? 1 : 0),
-          );
+          void listOfflineOutbox(authUserId ?? '').then((q) => {
+            useOfflineStore.getState().setOutboxCount(q.length + allDrafts.length);
+          });
           addToast('Voice memo saved offline — will auto-send when back online.');
           return true;
         } catch (err) {

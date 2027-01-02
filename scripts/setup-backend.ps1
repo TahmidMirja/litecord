@@ -19,15 +19,29 @@ if (-not (Get-Command supabase -ErrorAction SilentlyContinue)) {
 $serverName = Read-Host "Server Display Name (e.g. Squad HQ)"
 if ([string]::IsNullOrWhiteSpace($serverName)) { $serverName = "My LiteCord Server" }
 
-$projectRef = Read-Host "Supabase Project Ref (the 20-char ID in your dashboard URL)"
-if ([string]::IsNullOrWhiteSpace($projectRef)) {
-  Write-Error "Supabase Project Ref is required."
+$projectRef = (Read-Host "Supabase Project Ref (the 20-char ID in your dashboard URL)").Trim()
+if ($projectRef -notmatch '^[a-z0-9]{15,30}$') {
+  Write-Error "Invalid Supabase Project Ref. Enter the 20-char lowercase alphanumeric ID from your dashboard URL."
 }
 
-$supabaseUrl = "https://$($projectRef.Trim()).supabase.co"
-$anonKey = Read-Host "Supabase PUBLIC Anon Key (NEVER paste service_role!)"
-if ([string]::IsNullOrWhiteSpace($anonKey) -or $anonKey.StartsWith("sb_secret_")) {
+$supabaseUrl = "https://$projectRef.supabase.co"
+$anonKey = (Read-Host "Supabase PUBLIC Anon Key (NEVER paste service_role!)").Trim()
+if ([string]::IsNullOrWhiteSpace($anonKey) -or $anonKey.Length -lt 20 -or $anonKey -match '\s' -or $anonKey.StartsWith("sb_secret_")) {
   Write-Error "Enter a valid PUBLIC anon / publishable key (never service_role or sb_secret_!)."
+}
+# Reject service_role JWTs before printing or embedding
+$jwtParts = $anonKey.Split('.')
+if ($jwtParts.Length -eq 3) {
+  try {
+    $b64 = $jwtParts[1].Replace('-', '+').Replace('_', '/')
+    while ($b64.Length % 4 -ne 0) { $b64 += '=' }
+    $jwtJson = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) | ConvertFrom-Json
+    if ($jwtJson.role -eq 'service_role') {
+      Write-Error "SECURITY BLOCK: You pasted a service_role JWT! Use ONLY the public anon / publishable key."
+    }
+  } catch {
+    if ($_.Exception.Message -like 'SECURITY BLOCK*') { throw }
+  }
 }
 
 $livekitUrl = Read-Host "LiveKit Cloud URL (e.g. wss://your-app.livekit.cloud)"
@@ -55,7 +69,7 @@ supabase secrets set `
 Write-Host "`n[4/4] Deploying Edge Functions (livekit-token, livekit-mod, webhook) ..." -ForegroundColor Yellow
 supabase functions deploy livekit-token
 supabase functions deploy livekit-mod
-supabase functions deploy webhook
+supabase functions deploy webhook --no-verify-jwt
 
 # Build 1-Click Friend Invite Code (strictly ONLY name + supabaseUrl + public anon key!)
 $payloadJson = (@{

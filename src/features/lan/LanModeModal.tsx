@@ -37,6 +37,7 @@ interface LanChatEvent {
 interface LanStatusSnapshot {
   running: boolean;
   node_id: string;
+  pin?: string;
   tcp_port: number;
   peers: LanPeer[];
   pending_pairs: LanPendingPair[];
@@ -50,7 +51,7 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
   const displayName = currentUser?.displayName || 'LiteCord PC';
 
   const [enabled, setEnabled] = useState(false);
-  const [pin] = useState(() => String(Math.floor(1000 + Math.random() * 9000)));
+  const [pin, setPin] = useState(() => String(Math.floor(1000 + Math.random() * 9000)));
   const [enteredPin, setEnteredPin] = useState('');
   const [manualHost, setManualHost] = useState('');
   const [tcpPort, setTcpPort] = useState<number>(47892);
@@ -60,6 +61,28 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
   const [chatText, setChatText] = useState('');
   const [messages, setMessages] = useState<LanChatEvent[]>([]);
   const [busy, setBusy] = useState(false);
+
+  // Hydrate live daemon state on mount so closing/reopening the modal keeps active LAN sessions
+  useEffect(() => {
+    if (!isTauri) return;
+    let cancelled = false;
+    void invoke<LanStatusSnapshot>('lan_status')
+      .then((snap) => {
+        if (cancelled || !snap.running) return;
+        setEnabled(true);
+        if (snap.pin && snap.pin.length === 4) setPin(snap.pin);
+        setTcpPort(snap.tcp_port);
+        setPeers(snap.peers);
+        setPendingPairs(snap.pending_pairs);
+        setMessages(snap.messages);
+        const paired = snap.peers.find((p) => p.paired);
+        if (paired) setSelectedPeer(paired);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Poll Rust LAN state ONLY while modal is open & LAN discovery is explicitly enabled
   useEffect(() => {
@@ -233,8 +256,8 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
               <div className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>Opt-in LAN Discovery</div>
               <div className="text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
                 {enabled
-                  ? `UDP beacon active · TCP port ${tcpPort}. Both PCs need the same 4-digit PIN.`
-                  : 'OFF by default. Requires 4-digit pairing PIN before any chat or file drop.'}
+                  ? `UDP beacon active · TCP port ${tcpPort}. Share your PIN with a peer to pair (2-way session token auto-exchanged).`
+                  : 'OFF by default. Requires 4-digit pairing PIN + explicit Allow before any chat or file drop.'}
               </div>
             </div>
             <button

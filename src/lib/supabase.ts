@@ -144,7 +144,6 @@ export async function fetchLiveKitToken(channelId: string): Promise<LiveKitToken
   }
   const { data, error } = await sb.functions.invoke<LiveKitTokenResponse>('livekit-token', {
     body: { channelId },
-    headers: { 'x-region': 'ap-south-1' },
   });
   if (error || !data?.token || !data?.wsUrl) {
     throw new Error(error?.message || 'Could not obtain LiveKit room token.');

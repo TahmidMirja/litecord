@@ -19,17 +19,33 @@ read -r -p "Server Display Name (e.g. Squad HQ): " SERVER_NAME
 SERVER_NAME="${SERVER_NAME:-My LiteCord Server}"
 
 read -r -p "Supabase Project Ref (20-char ID from dashboard URL): " PROJECT_REF
-if [[ -z "${PROJECT_REF// }" ]]; then
-  echo "Error: Supabase Project Ref is required." >&2
+PROJECT_REF="${PROJECT_REF//[[:space:]]/}"
+if [[ ! "$PROJECT_REF" =~ ^[a-z0-9]{15,30}$ ]]; then
+  echo "Error: Invalid Supabase Project Ref. Enter the 20-char lowercase alphanumeric ID." >&2
   exit 1
 fi
-SUPABASE_URL="https://${PROJECT_REF// /}.supabase.co"
+SUPABASE_URL="https://${PROJECT_REF}.supabase.co"
 
 read -r -p "Supabase PUBLIC Anon Key (NEVER paste service_role!): " ANON_KEY
-if [[ -z "${ANON_KEY// }" || "$ANON_KEY" == sb_secret_* ]]; then
-  echo "Error: Enter a valid PUBLIC anon / publishable key." >&2
+ANON_KEY="${ANON_KEY//[[:space:]]/}"
+if [[ -z "$ANON_KEY" || ${#ANON_KEY} -lt 20 || "$ANON_KEY" == sb_secret_* ]]; then
+  echo "Error: Enter a valid PUBLIC anon / publishable key (never service_role or sb_secret_!)." >&2
   exit 1
 fi
+ANON_KEY="$ANON_KEY" python3 - <<'PY'
+import base64, json, os, sys
+parts = os.environ["ANON_KEY"].split(".")
+if len(parts) == 3:
+    try:
+        p = parts[1].replace("-", "+").replace("_", "/")
+        p += "=" * ((4 - len(p) % 4) % 4)
+        data = json.loads(base64.b64decode(p).decode("utf-8"))
+        if data.get("role") == "service_role":
+            print("SECURITY BLOCK: You pasted a service_role JWT! Use ONLY the public anon key.", file=sys.stderr)
+            sys.exit(1)
+    except Exception:
+        pass
+PY
 
 read -r -p "LiveKit Cloud URL (e.g. wss://your-app.livekit.cloud): " LIVEKIT_URL
 read -r -p "LiveKit API Key: " LIVEKIT_KEY
@@ -55,7 +71,7 @@ echo ""
 echo "[4/4] Deploying Edge Functions (livekit-token, livekit-mod, webhook) ..."
 supabase functions deploy livekit-token
 supabase functions deploy livekit-mod
-supabase functions deploy webhook
+supabase functions deploy webhook --no-verify-jwt
 
 INVITE_CODE=$(SERVER_NAME="$SERVER_NAME" SUPABASE_URL="$SUPABASE_URL" ANON_KEY="$ANON_KEY" python3 - <<'PY'
 import base64, json, os

@@ -28,3 +28,9 @@ file_size_limit = "50MiB"
 
 [functions.livekit-token]
 verify_jwt = true
+
+[functions.livekit-mod]
+verify_jwt = true
+
+[functions.webhook]
+verify_jwt = false

@@ -2,13 +2,18 @@
 // Security: OFF by default, 4-digit pairing PIN, explicit Accept/Decline gate before chat/file drop,
 // strict filename sanitization (0 path traversal), 25 MB file cap, 0 main-thread blocking.
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasher, Hasher};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+static TOKEN_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub const LAN_UDP_PORT: u16 = 47891;
 pub const LAN_TCP_PORT: u16 = 47892;
@@ -51,6 +56,7 @@ pub struct LanChatEvent {
 pub struct LanStatusSnapshot {
     pub running: bool,
     pub node_id: String,
+    pub pin: String,
     pub tcp_port: u16,
     pub peers: Vec<LanPeer>,
     pub pending_pairs: Vec<LanPendingPair>,
@@ -78,21 +84,24 @@ enum LanFrameHeader {
         pin: String,
     },
     PairResponse {
+        req_id: String,
         peer_id: String,
         name: String,
+        reply_port: u16,
         allow: bool,
-        pin: String,
+        #[serde(default)]
+        session_token: String,
     },
     Chat {
         peer_id: String,
         name: String,
-        pin: String,
+        token: String,
         text: String,
     },
     File {
         peer_id: String,
         name: String,
-        pin: String,
+        token: String,
         filename: String,
         size: u64,
     },
@@ -113,6 +122,40 @@ fn now_ms() -> u64 {
 
 pub fn is_valid_pin(pin: &str) -> bool {
     pin.len() == 4 && pin.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() || ab.is_empty() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn generate_session_token() -> String {
+    let mut hasher = Sha256::new();
+    for _ in 0..4 {
+        let h = RandomState::new().build_hasher().finish();
+        hasher.update(h.to_le_bytes());
+    }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    hasher.update(nanos.to_le_bytes());
+    hasher.update(std::process::id().to_le_bytes());
+    hasher.update(TOKEN_SEQ.fetch_add(1, Ordering::Relaxed).to_le_bytes());
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    hex
 }
 
 pub fn sanitize_filename(raw: &str) -> String {
@@ -228,6 +271,12 @@ struct LanInner {
     drops_dir: PathBuf,
     peers: HashMap<String, LanPeer>,
     pending_pairs: HashMap<String, LanPendingPair>,
+    /// Tracks outbound PairRequests we initiated: req_id -> (expected_ip, expected_port).
+    /// Strictly prevents unrequested/forged PairResponse packets from bypassing Accept/Decline.
+    outgoing_pairs: HashMap<String, (String, u16)>,
+    /// Cryptographically seeded per-peer session tokens negotiated during approved pairing.
+    /// Allows bidirectional chat & file drop even when Alice and Bob hold different 4-digit PINs.
+    peer_tokens: HashMap<String, String>,
     allowed_peer_ids: HashSet<String>,
     messages: Vec<LanChatEvent>,
 }
@@ -299,6 +348,8 @@ impl LanState {
             g.tcp_port = bound_port;
             g.peers.clear();
             g.pending_pairs.clear();
+            g.outgoing_pairs.clear();
+            g.peer_tokens.clear();
             g.allowed_peer_ids.clear();
             g.messages.clear();
             let _ = std::fs::create_dir_all(&g.drops_dir);
@@ -397,7 +448,10 @@ impl LanState {
         if let Ok(mut g) = self.inner.lock() {
             g.peers.clear();
             g.pending_pairs.clear();
+            g.outgoing_pairs.clear();
+            g.peer_tokens.clear();
             g.allowed_peer_ids.clear();
+            g.pin.clear();
             g.tcp_port = 0;
         }
     }
@@ -416,6 +470,7 @@ impl LanState {
         LanStatusSnapshot {
             running: self.running.load(Ordering::SeqCst),
             node_id: g.node_id.clone(),
+            pin: g.pin.clone(),
             tcp_port: g.tcp_port,
             peers,
             pending_pairs,
@@ -433,39 +488,56 @@ impl LanState {
         if !is_valid_pin(&pin) {
             return Err("PIN must be exactly 4 digits.".to_string());
         }
+        let clean_ip = peer_ip.trim().to_string();
+        let req_id = format!("pair-{}-{}", now_ms(), TOKEN_SEQ.fetch_add(1, Ordering::Relaxed));
         let (node_id, name, reply_port) = {
-            let g = self.inner.lock().map_err(|_| "lan lock")?;
+            let mut g = self.inner.lock().map_err(|_| "lan lock")?;
+            g.outgoing_pairs.insert(req_id.clone(), (clean_ip.clone(), peer_port));
             (g.node_id.clone(), g.display_name.clone(), g.tcp_port)
         };
-        let req_id = format!("pair-{}", now_ms());
-        let ack = send_frame_and_ack(
-            &format!("{peer_ip}:{peer_port}"),
+        let res = send_frame_and_ack(
+            &format!("{clean_ip}:{peer_port}"),
             &LanFrameHeader::PairRequest {
-                req_id,
+                req_id: req_id.clone(),
                 peer_id: node_id,
                 name,
                 reply_port,
                 pin,
             },
             None,
-        )?;
-        if ack.ok {
-            Ok(ack.msg)
-        } else {
-            Err(ack.msg)
+        );
+        match res {
+            Ok(ack) if ack.ok => Ok(ack.msg),
+            Ok(ack) => {
+                if let Ok(mut g) = self.inner.lock() {
+                    g.outgoing_pairs.remove(&req_id);
+                }
+                Err(ack.msg)
+            }
+            Err(e) => {
+                if let Ok(mut g) = self.inner.lock() {
+                    g.outgoing_pairs.remove(&req_id);
+                }
+                Err(e)
+            }
         }
     }
 
     pub fn respond_pair(&self, req_id: String, allow: bool) -> Result<(), String> {
-        let (pending, node_id, name, pin) = {
+        let (pending, node_id, name, reply_port, session_token) = {
             let mut g = self.inner.lock().map_err(|_| "lan lock")?;
             let Some(p) = g.pending_pairs.remove(&req_id) else {
                 return Err("Pairing request no longer exists.".to_string());
             };
-            if allow {
+            let token = if allow {
+                let tok = generate_session_token();
                 g.allowed_peer_ids.insert(p.peer_id.clone());
+                g.peer_tokens.insert(p.peer_id.clone(), tok.clone());
                 if let Some(peer) = g.peers.get_mut(&p.peer_id) {
                     peer.paired = true;
+                    if p.port > 0 {
+                        peer.port = p.port;
+                    }
                 } else {
                     g.peers.insert(
                         p.peer_id.clone(),
@@ -479,40 +551,51 @@ impl LanState {
                         },
                     );
                 }
-            }
-            (p, g.node_id.clone(), g.display_name.clone(), g.pin.clone())
+                tok
+            } else {
+                String::new()
+            };
+            (p, g.node_id.clone(), g.display_name.clone(), g.tcp_port, token)
         };
         let _ = send_frame_and_ack(
             &format!("{}:{}", pending.ip, pending.port),
             &LanFrameHeader::PairResponse {
+                req_id,
                 peer_id: node_id,
                 name,
+                reply_port,
                 allow,
-                pin,
+                session_token,
             },
             None,
         );
         Ok(())
     }
 
+    fn resolve_peer_token_locked(g: &LanInner, peer_ip: &str, peer_port: u16) -> Option<String> {
+        g.peers
+            .values()
+            .find(|p| p.paired && p.ip == peer_ip && (p.port == peer_port || p.port == 0))
+            .and_then(|p| g.peer_tokens.get(&p.id).cloned())
+    }
+
     pub fn send_chat(&self, peer_ip: String, peer_port: u16, pin: String, text: String) -> Result<(), String> {
-        if !is_valid_pin(&pin) {
-            return Err("PIN must be exactly 4 digits.".to_string());
-        }
         let trimmed = text.trim();
         if trimmed.is_empty() || trimmed.len() > MAX_LAN_CHAT_BYTES {
             return Err("Message must be between 1 and 8192 bytes.".to_string());
         }
-        let (node_id, name) = {
+        let (node_id, name, token) = {
             let g = self.inner.lock().map_err(|_| "lan lock")?;
-            (g.node_id.clone(), g.display_name.clone())
+            let tok = Self::resolve_peer_token_locked(&g, &peer_ip, peer_port)
+                .unwrap_or_else(|| pin.clone());
+            (g.node_id.clone(), g.display_name.clone(), tok)
         };
         let ack = send_frame_and_ack(
             &format!("{peer_ip}:{peer_port}"),
             &LanFrameHeader::Chat {
                 peer_id: node_id.clone(),
                 name,
-                pin,
+                token,
                 text: trimmed.to_string(),
             },
             None,
@@ -545,23 +628,22 @@ impl LanState {
         filename: String,
         bytes: Vec<u8>,
     ) -> Result<String, String> {
-        if !is_valid_pin(&pin) {
-            return Err("PIN must be exactly 4 digits.".to_string());
-        }
         if bytes.is_empty() || (bytes.len() as u64) > MAX_LAN_FILE_BYTES {
             return Err("LAN file drop must be between 1 byte and 25 MB.".to_string());
         }
         let safe_name = sanitize_filename(&filename);
-        let (node_id, name) = {
+        let (node_id, name, token) = {
             let g = self.inner.lock().map_err(|_| "lan lock")?;
-            (g.node_id.clone(), g.display_name.clone())
+            let tok = Self::resolve_peer_token_locked(&g, &peer_ip, peer_port)
+                .unwrap_or_else(|| pin.clone());
+            (g.node_id.clone(), g.display_name.clone(), tok)
         };
         let ack = send_frame_and_ack(
             &format!("{peer_ip}:{peer_port}"),
             &LanFrameHeader::File {
                 peer_id: node_id.clone(),
                 name,
-                pin,
+                token,
                 filename: safe_name.clone(),
                 size: bytes.len() as u64,
             },
@@ -612,7 +694,7 @@ fn handle_incoming_tcp(
                 write_ack(&mut stream, false, "LAN busy");
                 return;
             };
-            if g.pin != pin {
+            if !constant_time_eq(&g.pin, &pin) {
                 write_ack(&mut stream, false, "PIN mismatch");
                 return;
             }
@@ -631,35 +713,53 @@ fn handle_incoming_tcp(
             write_ack(&mut stream, true, "Waiting for peer approval");
         }
         LanFrameHeader::PairResponse {
+            req_id,
             peer_id,
             name,
+            reply_port,
             allow,
-            pin,
+            session_token,
         } => {
             let Ok(mut g) = inner.lock() else {
                 write_ack(&mut stream, false, "LAN busy");
                 return;
             };
+            let remote_ip = remote.ip().to_string();
+            let Some((expected_ip, expected_port)) = g.outgoing_pairs.remove(&req_id) else {
+                write_ack(&mut stream, false, "Unexpected pairing response rejected");
+                return;
+            };
+            if expected_ip != remote_ip {
+                write_ack(&mut stream, false, "Pairing response IP mismatch rejected");
+                return;
+            }
             if allow {
+                if session_token.len() < 32 {
+                    write_ack(&mut stream, false, "Missing peer session token");
+                    return;
+                }
+                let final_port = if reply_port > 0 { reply_port } else { expected_port };
                 g.allowed_peer_ids.insert(peer_id.clone());
+                g.peer_tokens.insert(peer_id.clone(), session_token);
                 let entry = g.peers.entry(peer_id.clone()).or_insert_with(|| LanPeer {
                     id: peer_id,
                     name: name.chars().take(40).collect(),
-                    ip: remote.ip().to_string(),
-                    port: 0,
+                    ip: remote_ip.clone(),
+                    port: final_port,
                     last_seen_ms: now_ms(),
                     paired: true,
                 });
                 entry.paired = true;
+                entry.ip = remote_ip;
+                entry.port = final_port;
                 entry.last_seen_ms = now_ms();
-                let _ = pin;
             }
             write_ack(&mut stream, true, if allow { "Paired" } else { "Declined" });
         }
         LanFrameHeader::Chat {
             peer_id,
             name,
-            pin,
+            token,
             text,
         } => {
             if text.len() > MAX_LAN_CHAT_BYTES {
@@ -670,8 +770,13 @@ fn handle_incoming_tcp(
                 write_ack(&mut stream, false, "LAN busy");
                 return;
             };
-            if g.pin != pin || !g.allowed_peer_ids.contains(&peer_id) {
-                write_ack(&mut stream, false, "Peer not paired or PIN mismatch");
+            let authorized = g.allowed_peer_ids.contains(&peer_id)
+                && g.peer_tokens
+                    .get(&peer_id)
+                    .map(|expected| constant_time_eq(expected, &token))
+                    .unwrap_or(false);
+            if !authorized {
+                write_ack(&mut stream, false, "Peer not paired or invalid session token");
                 return;
             }
             g.messages.push(LanChatEvent {
@@ -691,7 +796,7 @@ fn handle_incoming_tcp(
         LanFrameHeader::File {
             peer_id,
             name,
-            pin,
+            token,
             filename,
             size,
         } => {
@@ -704,8 +809,13 @@ fn handle_incoming_tcp(
                     write_ack(&mut stream, false, "LAN busy");
                     return;
                 };
-                if g.pin != pin || !g.allowed_peer_ids.contains(&peer_id) {
-                    write_ack(&mut stream, false, "Peer not paired or PIN mismatch");
+                let authorized = g.allowed_peer_ids.contains(&peer_id)
+                    && g.peer_tokens
+                        .get(&peer_id)
+                        .map(|expected| constant_time_eq(expected, &token))
+                        .unwrap_or(false);
+                if !authorized {
+                    write_ack(&mut stream, false, "Peer not paired or invalid session token");
                     return;
                 }
             }
@@ -796,43 +906,87 @@ mod tests {
         let base = std::env::temp_dir().join(format!("litecord_lan_test_{}", now_ms()));
         let a = LanState::new(base.join("a"));
         let b = LanState::new(base.join("b"));
-        let st_a = a.start_with_ports("Alice".into(), "4242".into(), 0, None).unwrap();
-        let st_b = b.start_with_ports("Bob".into(), "4242".into(), 0, None).unwrap();
+        // Intentionally use DIFFERENT random-style 4-digit PINs (real-world scenario!)
+        let st_a = a.start_with_ports("Alice".into(), "1111".into(), 0, None).unwrap();
+        let st_b = b.start_with_ports("Bob".into(), "2222".into(), 0, None).unwrap();
 
         // Wrong PIN rejected
         assert!(a.request_pair("127.0.0.1".into(), st_b.tcp_port, "9999".into()).is_err());
         // Unpaired chat rejected even with correct PIN
-        assert!(a.send_chat("127.0.0.1".into(), st_b.tcp_port, "4242".into(), "hi".into()).is_err());
+        assert!(a.send_chat("127.0.0.1".into(), st_b.tcp_port, "2222".into(), "hi".into()).is_err());
+        // Forged unrequested PairResponse MUST be rejected!
+        let forge_ack = send_frame_and_ack(
+            &format!("127.0.0.1:{}", st_a.tcp_port),
+            &LanFrameHeader::PairResponse {
+                req_id: "forged-req".into(),
+                peer_id: "evil-peer".into(),
+                name: "Mallory".into(),
+                reply_port: 12345,
+                allow: true,
+                session_token: "a".repeat(64),
+            },
+            None,
+        )
+        .unwrap();
+        assert!(!forge_ack.ok);
+        assert!(a.status().unwrap().peers.is_empty());
 
-        // Valid pair request -> Bob approves
-        a.request_pair("127.0.0.1".into(), st_b.tcp_port, "4242".into()).unwrap();
+        // Valid pair request using Bob's PIN (2222) -> Bob approves
+        a.request_pair("127.0.0.1".into(), st_b.tcp_port, "2222".into()).unwrap();
         let pending = b.status().unwrap().pending_pairs;
         assert_eq!(pending.len(), 1);
         b.respond_pair(pending[0].req_id.clone(), true).unwrap();
 
-        // Now Alice can chat and drop a hostile-named file safely into Bob's drops dir
-        a.send_chat("127.0.0.1".into(), st_b.tcp_port, "4242".into(), "Salam from LAN!".into()).unwrap();
+        // Verify Alice recorded Bob with a REAL non-zero port!
+        let alice_peers = a.status().unwrap().peers;
+        assert_eq!(alice_peers.len(), 1);
+        assert_eq!(alice_peers[0].port, st_b.tcp_port);
+
+        // Alice -> Bob chat & hostile-filename file drop
+        a.send_chat("127.0.0.1".into(), st_b.tcp_port, "".into(), "Salam from Alice!".into()).unwrap();
         let saved_name = a
             .send_file(
                 "127.0.0.1".into(),
                 st_b.tcp_port,
-                "4242".into(),
+                "".into(),
                 "../../evil/hello.txt".into(),
                 b"safe payload".to_vec(),
             )
             .unwrap();
         assert_eq!(saved_name, "hello.txt");
 
+        // Bob -> Alice TWO-WAY chat & file drop (even though Alice's PIN is 1111 != 2222!)
+        b.send_chat("127.0.0.1".into(), st_a.tcp_port, "".into(), "Walaikum from Bob!".into()).unwrap();
+        let reply_file = b
+            .send_file(
+                "127.0.0.1".into(),
+                st_a.tcp_port,
+                "".into(),
+                "CON.txt".into(),
+                b"reply payload".to_vec(),
+            )
+            .unwrap();
+        assert_eq!(reply_file, "file_CON.txt");
+
         let b_after = b.status().unwrap();
-        assert_eq!(b_after.messages.len(), 2);
-        assert_eq!(b_after.messages[0].text, "Salam from LAN!");
+        assert_eq!(b_after.messages.len(), 4);
+        assert_eq!(b_after.messages[0].text, "Salam from Alice!");
         let file_path = PathBuf::from(b_after.messages[1].file_path.clone().unwrap());
         assert_eq!(file_path.parent().unwrap(), PathBuf::from(&b_after.drops_dir));
         assert_eq!(std::fs::read(&file_path).unwrap(), b"safe payload");
 
+        let a_after = a.status().unwrap();
+        assert!(a_after.messages.iter().any(|m| m.text == "Walaikum from Bob!"));
+        let reply_path = a_after
+            .messages
+            .iter()
+            .find_map(|m| m.file_path.clone())
+            .map(PathBuf::from)
+            .unwrap();
+        assert_eq!(std::fs::read(&reply_path).unwrap(), b"reply payload");
+
         a.stop();
         b.stop();
         let _ = std::fs::remove_dir_all(&base);
-        let _ = st_a;
     }
 }

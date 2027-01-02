@@ -42,7 +42,7 @@ export function ServerConnectionCard({ compact = false }: { compact?: boolean })
     try {
       await signOutUser();
     } catch {}
-    await clearServerConfig();
+    await clearServerConfig({ clearLocalCache: true });
     resetSupabaseClient();
     await useAppStore.getState().syncAuthSession(null);
     window.location.reload();

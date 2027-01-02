@@ -106,7 +106,17 @@ Deno.serve(async (req) => {
   const lkKey = Deno.env.get('LIVEKIT_API_KEY');
   const lkSecret = Deno.env.get('LIVEKIT_API_SECRET');
   if (!supabaseUrl || !supabaseAnonKey || !lkUrl || !lkKey || !lkSecret) {
-    return Response.json({ error: 'Voice moderation service unavailable' }, { status: 500, headers });
+    const missing = [
+      !supabaseUrl ? 'SUPABASE_URL' : null,
+      !supabaseAnonKey ? 'SUPABASE_ANON_KEY' : null,
+      !lkUrl ? 'LIVEKIT_URL' : null,
+      !lkKey ? 'LIVEKIT_API_KEY' : null,
+      !lkSecret ? 'LIVEKIT_API_SECRET' : null,
+    ].filter(Boolean);
+    return Response.json(
+      { error: `Voice moderation service not configured. Missing secret(s): ${missing.join(', ')}` },
+      { status: 500, headers },
+    );
   }
 
   const authHeader = req.headers.get('Authorization');

@@ -6,7 +6,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const DEPLOY_REGION = 'ap-south-1';
+const DEPLOY_REGION = Deno.env.get('LIVEKIT_REGION') || Deno.env.get('DENO_REGION') || 'auto';
 
 const ALLOWED_ORIGINS = new Set([
   'tauri://localhost',
@@ -120,7 +120,17 @@ Deno.serve(async (req) => {
   const lkSecret = Deno.env.get('LIVEKIT_API_SECRET');
 
   if (!supabaseUrl || !supabaseAnonKey || !lkUrl || !lkKey || !lkSecret) {
-    return Response.json({ error: 'Voice service unavailable' }, { status: 500, headers: cors.headers });
+    const missing = [
+      !supabaseUrl ? 'SUPABASE_URL' : null,
+      !supabaseAnonKey ? 'SUPABASE_ANON_KEY' : null,
+      !lkUrl ? 'LIVEKIT_URL' : null,
+      !lkKey ? 'LIVEKIT_API_KEY' : null,
+      !lkSecret ? 'LIVEKIT_API_SECRET' : null,
+    ].filter(Boolean);
+    return Response.json(
+      { error: `Voice service not configured. Missing Supabase Edge Function secret(s): ${missing.join(', ')}` },
+      { status: 500, headers: cors.headers },
+    );
   }
 
   const authHeader = req.headers.get('Authorization');

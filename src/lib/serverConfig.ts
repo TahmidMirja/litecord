@@ -65,6 +65,8 @@ export function normalizeSupabaseUrl(raw: string): string | null {
   }
   const host = parsed.hostname.toLowerCase();
   const isLocalDev = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+  // Reject embedded user:pass@ credentials in URL
+  if (parsed.username || parsed.password) return null;
   if (parsed.protocol === 'https:') {
     return `${parsed.protocol}//${parsed.host}${parsed.pathname}`.replace(/\/+$/, '');
   }
@@ -150,13 +152,17 @@ export function decodeServerInviteCode(raw: string): {
       error: `Invite code must start with "${INVITE_CODE_PREFIX}".`,
     };
   }
-  const payload = trimmed.slice(INVITE_CODE_PREFIX.length);
+  // Strip accidental line wraps / spaces inside pasted codes from terminals or chat
+  const payload = trimmed.slice(INVITE_CODE_PREFIX.length).replace(/\s+/g, '');
   if (!payload || payload.length > 4096) {
     return { ok: false, error: 'Invite code is empty or too long.' };
   }
   try {
-    const parsed = JSON.parse(base64UrlDecode(payload)) as Partial<ServerConfig>;
-    return validateServerConfig(parsed);
+    const parsed: unknown = JSON.parse(base64UrlDecode(payload));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: 'Invalid or corrupted Server Setup Code.' };
+    }
+    return validateServerConfig(parsed as Partial<ServerConfig>);
   } catch {
     return { ok: false, error: 'Invalid or corrupted Server Setup Code.' };
   }
@@ -266,13 +272,23 @@ export async function saveServerConfig(config: ServerConfig): Promise<ServerConf
   return validated.config;
 }
 
-export async function clearServerConfig(): Promise<void> {
+export async function clearServerConfig(opts?: { clearLocalCache?: boolean }): Promise<void> {
   clearSupabaseAuthStorage();
   try {
     localStorage.removeItem(SERVER_CONFIG_STORAGE_KEY);
     localStorage.removeItem(OFFLINE_MODE_PREF_KEY);
+    if (opts?.clearLocalCache) {
+      localStorage.removeItem('lc.offlineOutbox.v1');
+      localStorage.removeItem('lc.offlinePinnedMedia.v1');
+      localStorage.removeItem('lc.offlineVoiceDrafts.v1');
+    }
   } catch {}
   if (isTauri) {
+    if (opts?.clearLocalCache) {
+      try {
+        await invoke('clear_local_caches');
+      } catch {}
+    }
     try {
       await invoke('clear_server_config');
     } catch {}

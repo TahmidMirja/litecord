@@ -23,7 +23,7 @@ create extension if not exists pgcrypto;
 create schema if not exists private;
 
 -- 1. PROFILES
-create table public.profiles (
+create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   username text not null unique check (username ~ '^[a-z0-9_.]{3,24}$'),
   friend_code char(6) not null unique,
@@ -44,11 +44,11 @@ create table public.profiles (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index profiles_username_prefix_idx on public.profiles using btree (username text_pattern_ops);
-create index profiles_friend_code_idx on public.profiles using btree (friend_code);
+create index if not exists profiles_username_prefix_idx on public.profiles using btree (username text_pattern_ops);
+create index if not exists profiles_friend_code_idx on public.profiles using btree (friend_code);
 
 -- 2. FRIENDSHIPS (canonical low/high pair prevents duplicate A-B / B-A rows)
-create table public.friendships (
+create table if not exists public.friendships (
   id uuid primary key default gen_random_uuid(),
   user_low_id uuid not null references public.profiles(id) on delete cascade,
   user_high_id uuid not null references public.profiles(id) on delete cascade,
@@ -60,12 +60,12 @@ create table public.friendships (
   constraint friendships_ordered check (user_low_id < user_high_id),
   unique (user_low_id, user_high_id)
 );
-create index friendships_low_idx on public.friendships (user_low_id, status);
-create index friendships_high_idx on public.friendships (user_high_id, status);
-create index friendships_requester_idx on public.friendships (requester_id);
+create index if not exists friendships_low_idx on public.friendships (user_low_id, status);
+create index if not exists friendships_high_idx on public.friendships (user_high_id, status);
+create index if not exists friendships_requester_idx on public.friendships (requester_id);
 
 -- 3. SERVERS
-create table public.servers (
+create table if not exists public.servers (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references public.profiles(id) on delete restrict,
   name text not null check (char_length(name) between 1 and 64),
@@ -75,10 +75,10 @@ create table public.servers (
   description text not null default '' check (char_length(description) <= 300),
   created_at timestamptz not null default now()
 );
-create index servers_owner_idx on public.servers (owner_id);
+create index if not exists servers_owner_idx on public.servers (owner_id);
 
 -- 4. SERVER MEMBERS (supports FREE per-server profile overrides)
-create table public.server_members (
+create table if not exists public.server_members (
   server_id uuid not null references public.servers(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
   nickname text check (nickname is null or char_length(nickname) <= 40),
@@ -88,10 +88,10 @@ create table public.server_members (
   joined_at timestamptz not null default now(),
   primary key (server_id, user_id)
 );
-create index server_members_user_idx on public.server_members (user_id);
+create index if not exists server_members_user_idx on public.server_members (user_id);
 
 -- 5. ROLES (bitmask permissions — fast checks in SQL/Rust/TS)
-create table public.roles (
+create table if not exists public.roles (
   id uuid primary key default gen_random_uuid(),
   server_id uuid not null references public.servers(id) on delete cascade,
   name text not null check (char_length(name) between 1 and 40),
@@ -101,29 +101,29 @@ create table public.roles (
   permissions bigint not null default 0,
   created_at timestamptz not null default now()
 );
-create index roles_server_pos_idx on public.roles (server_id, position desc);
+create index if not exists roles_server_pos_idx on public.roles (server_id, position desc);
 
-create table public.member_roles (
+create table if not exists public.member_roles (
   server_id uuid not null,
   user_id uuid not null,
   role_id uuid not null references public.roles(id) on delete cascade,
   primary key (server_id, user_id, role_id),
   foreign key (server_id, user_id) references public.server_members(server_id, user_id) on delete cascade
 );
-create index member_roles_user_idx on public.member_roles (user_id, server_id);
-create index member_roles_role_idx on public.member_roles (role_id);
+create index if not exists member_roles_user_idx on public.member_roles (user_id, server_id);
+create index if not exists member_roles_role_idx on public.member_roles (role_id);
 
 -- 6. CATEGORIES
-create table public.categories (
+create table if not exists public.categories (
   id uuid primary key default gen_random_uuid(),
   server_id uuid not null references public.servers(id) on delete cascade,
   name text not null check (char_length(name) between 1 and 48),
   position int not null default 0
 );
-create index categories_server_idx on public.categories (server_id, position);
+create index if not exists categories_server_idx on public.categories (server_id, position);
 
 -- 7. CHANNELS (unified: text, voice, thread, forum, dm, group_dm)
-create table public.channels (
+create table if not exists public.channels (
   id uuid primary key default gen_random_uuid(),
   server_id uuid references public.servers(id) on delete cascade,
   category_id uuid references public.categories(id) on delete set null,
@@ -140,20 +140,20 @@ create table public.channels (
   last_message_at timestamptz,
   created_at timestamptz not null default now()
 );
-create index channels_server_pos_idx on public.channels (server_id, position) where server_id is not null;
-create index channels_parent_idx on public.channels (parent_channel_id) where parent_channel_id is not null;
+create index if not exists channels_server_pos_idx on public.channels (server_id, position) where server_id is not null;
+create index if not exists channels_parent_idx on public.channels (parent_channel_id) where parent_channel_id is not null;
 
 -- 8. CHANNEL MEMBERS (DM & Group DM members + thread followers)
-create table public.channel_members (
+create table if not exists public.channel_members (
   channel_id uuid not null references public.channels(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
   joined_at timestamptz not null default now(),
   primary key (channel_id, user_id)
 );
-create index channel_members_user_idx on public.channel_members (user_id);
+create index if not exists channel_members_user_idx on public.channel_members (user_id);
 
 -- 9. CHANNEL PERMISSION OVERRIDES
-create table public.channel_permission_overrides (
+create table if not exists public.channel_permission_overrides (
   id uuid primary key default gen_random_uuid(),
   channel_id uuid not null references public.channels(id) on delete cascade,
   target_type text not null check (target_type in ('role','member')),
@@ -162,10 +162,10 @@ create table public.channel_permission_overrides (
   deny_bits bigint not null default 0,
   unique (channel_id, target_type, target_id)
 );
-create index ch_overrides_channel_idx on public.channel_permission_overrides (channel_id);
+create index if not exists ch_overrides_channel_idx on public.channel_permission_overrides (channel_id);
 
 -- 10. MESSAGES (4,000 chars FREE + Postgres FTS fallback)
-create table public.messages (
+create table if not exists public.messages (
   id uuid primary key default gen_random_uuid(),
   channel_id uuid not null references public.channels(id) on delete cascade,
   author_id uuid references public.profiles(id) on delete set null,
@@ -180,23 +180,23 @@ create table public.messages (
   created_at timestamptz not null default now(),
   unique (author_id, client_nonce)
 );
-create index messages_channel_created_idx on public.messages (channel_id, created_at desc) where deleted_at is null;
-create index messages_pinned_idx on public.messages (channel_id, created_at desc) where is_pinned and deleted_at is null;
-create index messages_author_idx on public.messages (author_id) where author_id is not null;
-create index messages_search_gin on public.messages using gin (search_vec) where deleted_at is null;
+create index if not exists messages_channel_created_idx on public.messages (channel_id, created_at desc) where deleted_at is null;
+create index if not exists messages_pinned_idx on public.messages (channel_id, created_at desc) where is_pinned and deleted_at is null;
+create index if not exists messages_author_idx on public.messages (author_id) where author_id is not null;
+create index if not exists messages_search_gin on public.messages using gin (search_vec) where deleted_at is null;
 
 -- 11. MESSAGE REACTIONS
-create table public.message_reactions (
+create table if not exists public.message_reactions (
   message_id uuid not null references public.messages(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
   emoji_key text not null check (char_length(emoji_key) <= 80),
   created_at timestamptz not null default now(),
   primary key (message_id, user_id, emoji_key)
 );
-create index msg_reactions_user_idx on public.message_reactions (user_id);
+create index if not exists msg_reactions_user_idx on public.message_reactions (user_id);
 
 -- 12. READ STATES
-create table public.read_states (
+create table if not exists public.read_states (
   user_id uuid not null references public.profiles(id) on delete cascade,
   channel_id uuid not null references public.channels(id) on delete cascade,
   last_read_message_id uuid references public.messages(id) on delete set null,
@@ -207,7 +207,7 @@ create table public.read_states (
 );
 
 -- 13. SERVER INVITES
-create table public.server_invites (
+create table if not exists public.server_invites (
   code text primary key check (code ~ '^[A-Za-z0-9]{6,12}$'),
   server_id uuid not null references public.servers(id) on delete cascade,
   created_by uuid not null references public.profiles(id) on delete cascade,
@@ -216,10 +216,10 @@ create table public.server_invites (
   expires_at timestamptz,
   created_at timestamptz not null default now()
 );
-create index server_invites_server_idx on public.server_invites (server_id);
+create index if not exists server_invites_server_idx on public.server_invites (server_id);
 
 -- 14. SERVER BANS
-create table public.server_bans (
+create table if not exists public.server_bans (
   server_id uuid not null references public.servers(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
   banned_by uuid references public.profiles(id) on delete set null,
@@ -229,7 +229,7 @@ create table public.server_bans (
 );
 
 -- 15. CUSTOM EMOJIS & STICKERS (cross-server FREE)
-create table public.custom_emojis (
+create table if not exists public.custom_emojis (
   id uuid primary key default gen_random_uuid(),
   server_id uuid not null references public.servers(id) on delete cascade,
   name text not null check (name ~ '^[a-zA-Z0-9_]{2,32}$'),
@@ -240,10 +240,10 @@ create table public.custom_emojis (
   created_at timestamptz not null default now(),
   unique (server_id, name)
 );
-create index custom_emojis_server_idx on public.custom_emojis (server_id);
+create index if not exists custom_emojis_server_idx on public.custom_emojis (server_id);
 
 -- 16. SOUNDBOARD CLIPS (lazy module, free)
-create table public.soundboard_clips (
+create table if not exists public.soundboard_clips (
   id uuid primary key default gen_random_uuid(),
   server_id uuid references public.servers(id) on delete cascade,
   owner_id uuid not null references public.profiles(id) on delete cascade,
@@ -252,11 +252,11 @@ create table public.soundboard_clips (
   duration_ms int not null check (duration_ms between 100 and 5000),
   created_at timestamptz not null default now()
 );
-create index soundboard_owner_idx on public.soundboard_clips (owner_id);
-create index soundboard_server_idx on public.soundboard_clips (server_id) where server_id is not null;
+create index if not exists soundboard_owner_idx on public.soundboard_clips (owner_id);
+create index if not exists soundboard_server_idx on public.soundboard_clips (server_id) where server_id is not null;
 
 -- 17. AUDIT LOGS (append-only, server/RPC written)
-create table public.audit_logs (
+create table if not exists public.audit_logs (
   id bigint generated always as identity primary key,
   server_id uuid not null references public.servers(id) on delete cascade,
   actor_id uuid references public.profiles(id) on delete set null,
@@ -265,10 +265,10 @@ create table public.audit_logs (
   metadata jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
-create index audit_logs_server_idx on public.audit_logs (server_id, created_at desc);
+create index if not exists audit_logs_server_idx on public.audit_logs (server_id, created_at desc);
 
 -- 18. VOICE SESSIONS (tracks participant-minutes vs free LiveKit Build quota)
-create table public.voice_sessions (
+create table if not exists public.voice_sessions (
   id uuid primary key default gen_random_uuid(),
   room_name text not null,
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -276,8 +276,8 @@ create table public.voice_sessions (
   joined_at timestamptz not null default now(),
   left_at timestamptz
 );
-create index voice_sessions_joined_idx on public.voice_sessions (joined_at desc);
-create index voice_sessions_user_idx on public.voice_sessions (user_id, left_at);
+create index if not exists voice_sessions_joined_idx on public.voice_sessions (joined_at desc);
+create index if not exists voice_sessions_user_idx on public.voice_sessions (user_id, left_at);
 
 -- >>>>>>>>>>>>>>>>>>>> 0002_rls_and_storage.sql <<<<<<<<<<<<<<<<<<<<
 -- LiteCord Migration 0002: Bitmask Permissions, Non-Recursive Helpers, RLS, Broadcast Triggers & Storage
@@ -367,7 +367,9 @@ begin
 end;
 $$;
 
+drop trigger if exists profiles_touch_updated on public.profiles;
 create trigger profiles_touch_updated before update on public.profiles for each row execute function private.touch_updated_at();
+drop trigger if exists friendships_touch_updated on public.friendships;
 create trigger friendships_touch_updated before update on public.friendships for each row execute function private.touch_updated_at();
 
 -- Helper: servers the calling user belongs to
@@ -582,95 +584,127 @@ grant select, insert, update on public.voice_sessions to authenticated;
 
 -- === POLICIES ===
 -- profiles
+drop policy if exists "profiles_select_authenticated" on public.profiles;
 create policy "profiles_select_authenticated" on public.profiles for select to authenticated using (true);
+drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own" on public.profiles for update to authenticated
   using ((select auth.uid()) = id) with check ((select auth.uid()) = id);
 
 -- friendships
+drop policy if exists "friendships_select_participant" on public.friendships;
 create policy "friendships_select_participant" on public.friendships for select to authenticated
   using ((select auth.uid()) in (user_low_id, user_high_id));
+drop policy if exists "friendships_insert_requester" on public.friendships;
 create policy "friendships_insert_requester" on public.friendships for insert to authenticated
   with check ((select auth.uid()) = requester_id and (select auth.uid()) in (user_low_id, user_high_id));
+drop policy if exists "friendships_update_participant" on public.friendships;
 create policy "friendships_update_participant" on public.friendships for update to authenticated
   using ((select auth.uid()) in (user_low_id, user_high_id))
   with check ((select auth.uid()) in (user_low_id, user_high_id));
+drop policy if exists "friendships_delete_participant" on public.friendships;
 create policy "friendships_delete_participant" on public.friendships for delete to authenticated
   using ((select auth.uid()) in (user_low_id, user_high_id));
 
 -- servers
+drop policy if exists "servers_select_member" on public.servers;
 create policy "servers_select_member" on public.servers for select to authenticated
   using (owner_id = (select auth.uid()) or id in (select private.user_server_ids()));
+drop policy if exists "servers_insert_owner" on public.servers;
 create policy "servers_insert_owner" on public.servers for insert to authenticated
   with check (owner_id = (select auth.uid()));
+drop policy if exists "servers_update_manage" on public.servers;
 create policy "servers_update_manage" on public.servers for update to authenticated
   using (private.has_perm(id, null, 8192)) with check (private.has_perm(id, null, 8192));
+drop policy if exists "servers_delete_owner" on public.servers;
 create policy "servers_delete_owner" on public.servers for delete to authenticated
   using (owner_id = (select auth.uid()));
 
 -- server_members
+drop policy if exists "server_members_select_same_server" on public.server_members;
 create policy "server_members_select_same_server" on public.server_members for select to authenticated
   using (server_id in (select private.user_server_ids()));
+drop policy if exists "server_members_insert_self_or_owner" on public.server_members;
 create policy "server_members_insert_self_or_owner" on public.server_members for insert to authenticated
   with check (
     user_id = (select auth.uid())
     and not exists (select 1 from public.server_bans b where b.server_id = server_members.server_id and b.user_id = (select auth.uid()))
   );
+drop policy if exists "server_members_update_self_or_mod" on public.server_members;
 create policy "server_members_update_self_or_mod" on public.server_members for update to authenticated
   using (user_id = (select auth.uid()) or private.has_perm(server_id, null, 1024))
   with check (user_id = (select auth.uid()) or private.has_perm(server_id, null, 1024));
+drop policy if exists "server_members_delete_self_or_kick" on public.server_members;
 create policy "server_members_delete_self_or_kick" on public.server_members for delete to authenticated
   using (user_id = (select auth.uid()) or private.has_perm(server_id, null, 256));
 
 -- roles & member_roles
+drop policy if exists "roles_select_member" on public.roles;
 create policy "roles_select_member" on public.roles for select to authenticated
   using (server_id in (select private.user_server_ids()));
+drop policy if exists "roles_insert_manage" on public.roles;
 create policy "roles_insert_manage" on public.roles for insert to authenticated
   with check (private.has_perm(server_id, null, 4096));
+drop policy if exists "roles_update_manage" on public.roles;
 create policy "roles_update_manage" on public.roles for update to authenticated
   using (private.has_perm(server_id, null, 4096)) with check (private.has_perm(server_id, null, 4096));
+drop policy if exists "roles_delete_manage" on public.roles;
 create policy "roles_delete_manage" on public.roles for delete to authenticated
   using (private.has_perm(server_id, null, 4096) and not is_default);
 
+drop policy if exists "member_roles_select_member" on public.member_roles;
 create policy "member_roles_select_member" on public.member_roles for select to authenticated
   using (server_id in (select private.user_server_ids()));
+drop policy if exists "member_roles_insert_manage" on public.member_roles;
 create policy "member_roles_insert_manage" on public.member_roles for insert to authenticated
   with check (private.has_perm(server_id, null, 4096));
+drop policy if exists "member_roles_delete_manage" on public.member_roles;
 create policy "member_roles_delete_manage" on public.member_roles for delete to authenticated
   using (private.has_perm(server_id, null, 4096));
 
 -- categories
+drop policy if exists "categories_select_member" on public.categories;
 create policy "categories_select_member" on public.categories for select to authenticated
   using (server_id in (select private.user_server_ids()));
+drop policy if exists "categories_insert_manage" on public.categories;
 create policy "categories_insert_manage" on public.categories for insert to authenticated
   with check (private.has_perm(server_id, null, 2048));
+drop policy if exists "categories_update_manage" on public.categories;
 create policy "categories_update_manage" on public.categories for update to authenticated
   using (private.has_perm(server_id, null, 2048)) with check (private.has_perm(server_id, null, 2048));
+drop policy if exists "categories_delete_manage" on public.categories;
 create policy "categories_delete_manage" on public.categories for delete to authenticated
   using (private.has_perm(server_id, null, 2048));
 
 -- channels
+drop policy if exists "channels_select_visible" on public.channels;
 create policy "channels_select_visible" on public.channels for select to authenticated
   using (private.can_view_channel(id));
+drop policy if exists "channels_insert_authorized" on public.channels;
 create policy "channels_insert_authorized" on public.channels for insert to authenticated
   with check (
     (server_id is null and kind in ('dm','group_dm') and owner_id = (select auth.uid()))
     or (server_id is not null and private.has_perm(server_id, null, 2048))
     or (kind = 'thread' and parent_channel_id is not null and private.can_send_channel(parent_channel_id))
   );
+drop policy if exists "channels_update_authorized" on public.channels;
 create policy "channels_update_authorized" on public.channels for update to authenticated
   using ((server_id is null and owner_id = (select auth.uid())) or (server_id is not null and private.has_perm(server_id, id, 2048)))
   with check ((server_id is null and owner_id = (select auth.uid())) or (server_id is not null and private.has_perm(server_id, id, 2048)));
+drop policy if exists "channels_delete_authorized" on public.channels;
 create policy "channels_delete_authorized" on public.channels for delete to authenticated
   using (server_id is not null and private.has_perm(server_id, id, 2048));
 
 -- channel_members
+drop policy if exists "channel_members_select_member" on public.channel_members;
 create policy "channel_members_select_member" on public.channel_members for select to authenticated
   using (private.can_view_channel(channel_id));
+drop policy if exists "channel_members_insert_owner_or_self" on public.channel_members;
 create policy "channel_members_insert_owner_or_self" on public.channel_members for insert to authenticated
   with check (
     user_id = (select auth.uid())
     or exists (select 1 from public.channels c where c.id = channel_id and c.owner_id = (select auth.uid()))
   );
+drop policy if exists "channel_members_delete_self_or_owner" on public.channel_members;
 create policy "channel_members_delete_self_or_owner" on public.channel_members for delete to authenticated
   using (
     user_id = (select auth.uid())
@@ -678,21 +712,28 @@ create policy "channel_members_delete_self_or_owner" on public.channel_members f
   );
 
 -- channel_permission_overrides
+drop policy if exists "overrides_select_member" on public.channel_permission_overrides;
 create policy "overrides_select_member" on public.channel_permission_overrides for select to authenticated
   using (exists (select 1 from public.channels c where c.id = channel_id and c.server_id in (select private.user_server_ids())));
+drop policy if exists "overrides_insert_manage" on public.channel_permission_overrides;
 create policy "overrides_insert_manage" on public.channel_permission_overrides for insert to authenticated
   with check (exists (select 1 from public.channels c where c.id = channel_id and private.has_perm(c.server_id, null, 4096)));
+drop policy if exists "overrides_update_manage" on public.channel_permission_overrides;
 create policy "overrides_update_manage" on public.channel_permission_overrides for update to authenticated
   using (exists (select 1 from public.channels c where c.id = channel_id and private.has_perm(c.server_id, null, 4096)))
   with check (exists (select 1 from public.channels c where c.id = channel_id and private.has_perm(c.server_id, null, 4096)));
+drop policy if exists "overrides_delete_manage" on public.channel_permission_overrides;
 create policy "overrides_delete_manage" on public.channel_permission_overrides for delete to authenticated
   using (exists (select 1 from public.channels c where c.id = channel_id and private.has_perm(c.server_id, null, 4096)));
 
 -- messages (soft-delete via update)
+drop policy if exists "messages_select_visible" on public.messages;
 create policy "messages_select_visible" on public.messages for select to authenticated
   using (private.can_view_channel(channel_id));
+drop policy if exists "messages_insert_allowed" on public.messages;
 create policy "messages_insert_allowed" on public.messages for insert to authenticated
   with check (author_id = (select auth.uid()) and private.can_send_channel(channel_id));
+drop policy if exists "messages_update_author_or_mod" on public.messages;
 create policy "messages_update_author_or_mod" on public.messages for update to authenticated
   using (
     author_id = (select auth.uid())
@@ -704,59 +745,82 @@ create policy "messages_update_author_or_mod" on public.messages for update to a
   );
 
 -- reactions
+drop policy if exists "reactions_select_visible" on public.message_reactions;
 create policy "reactions_select_visible" on public.message_reactions for select to authenticated
   using (exists (select 1 from public.messages m where m.id = message_id and private.can_view_channel(m.channel_id)));
+drop policy if exists "reactions_insert_own" on public.message_reactions;
 create policy "reactions_insert_own" on public.message_reactions for insert to authenticated
   with check (user_id = (select auth.uid()) and exists (select 1 from public.messages m where m.id = message_id and private.can_view_channel(m.channel_id)));
+drop policy if exists "reactions_delete_own" on public.message_reactions;
 create policy "reactions_delete_own" on public.message_reactions for delete to authenticated
   using (user_id = (select auth.uid()));
 
 -- read_states
+drop policy if exists "read_states_select_own" on public.read_states;
 create policy "read_states_select_own" on public.read_states for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists "read_states_insert_own" on public.read_states;
 create policy "read_states_insert_own" on public.read_states for insert to authenticated with check (user_id = (select auth.uid()));
+drop policy if exists "read_states_update_own" on public.read_states;
 create policy "read_states_update_own" on public.read_states for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "read_states_delete_own" on public.read_states;
 create policy "read_states_delete_own" on public.read_states for delete to authenticated using (user_id = (select auth.uid()));
 
 -- server_invites
+drop policy if exists "invites_select_member" on public.server_invites;
 create policy "invites_select_member" on public.server_invites for select to authenticated
   using (server_id in (select private.user_server_ids()));
+drop policy if exists "invites_insert_member" on public.server_invites;
 create policy "invites_insert_member" on public.server_invites for insert to authenticated
   with check (created_by = (select auth.uid()) and server_id in (select private.user_server_ids()));
+drop policy if exists "invites_delete_manage" on public.server_invites;
 create policy "invites_delete_manage" on public.server_invites for delete to authenticated
   using (created_by = (select auth.uid()) or private.has_perm(server_id, null, 8192));
 
 -- server_bans
+drop policy if exists "bans_select_mod" on public.server_bans;
 create policy "bans_select_mod" on public.server_bans for select to authenticated
   using (private.has_perm(server_id, null, 512));
+drop policy if exists "bans_insert_mod" on public.server_bans;
 create policy "bans_insert_mod" on public.server_bans for insert to authenticated
   with check (banned_by = (select auth.uid()) and private.has_perm(server_id, null, 512));
+drop policy if exists "bans_delete_mod" on public.server_bans;
 create policy "bans_delete_mod" on public.server_bans for delete to authenticated
   using (private.has_perm(server_id, null, 512));
 
 -- custom_emojis (cross-server usable FREE!)
+drop policy if exists "emojis_select_authenticated" on public.custom_emojis;
 create policy "emojis_select_authenticated" on public.custom_emojis for select to authenticated using (true);
+drop policy if exists "emojis_insert_manage" on public.custom_emojis;
 create policy "emojis_insert_manage" on public.custom_emojis for insert to authenticated
   with check (uploaded_by = (select auth.uid()) and private.has_perm(server_id, null, 16384));
+drop policy if exists "emojis_delete_manage" on public.custom_emojis;
 create policy "emojis_delete_manage" on public.custom_emojis for delete to authenticated
   using (private.has_perm(server_id, null, 16384));
 
 -- soundboard_clips
+drop policy if exists "soundboard_select_member_or_own" on public.soundboard_clips;
 create policy "soundboard_select_member_or_own" on public.soundboard_clips for select to authenticated
   using (owner_id = (select auth.uid()) or server_id in (select private.user_server_ids()));
+drop policy if exists "soundboard_insert_own" on public.soundboard_clips;
 create policy "soundboard_insert_own" on public.soundboard_clips for insert to authenticated
   with check (owner_id = (select auth.uid()) and (server_id is null or server_id in (select private.user_server_ids())));
+drop policy if exists "soundboard_delete_own_or_admin" on public.soundboard_clips;
 create policy "soundboard_delete_own_or_admin" on public.soundboard_clips for delete to authenticated
   using (owner_id = (select auth.uid()) or (server_id is not null and private.has_perm(server_id, null, 8192)));
 
 -- audit_logs (read-only to mods)
+drop policy if exists "audit_logs_select_mod" on public.audit_logs;
 create policy "audit_logs_select_mod" on public.audit_logs for select to authenticated
   using (private.has_perm(server_id, null, 32768));
 
 -- voice_sessions
+drop policy if exists "voice_sessions_select_own_or_admin" on public.voice_sessions;
 create policy "voice_sessions_select_own_or_admin" on public.voice_sessions for select to authenticated
   using (user_id = (select auth.uid()) or (server_id is not null and private.has_perm(server_id, null, 8192)));
+drop policy if exists "voice_sessions_insert_own" on public.voice_sessions;
 create policy "voice_sessions_insert_own" on public.voice_sessions for insert to authenticated
   with check (user_id = (select auth.uid()));
+drop policy if exists "voice_sessions_update_own" on public.voice_sessions;
 create policy "voice_sessions_update_own" on public.voice_sessions for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
@@ -881,6 +945,7 @@ begin
 end;
 $$;
 
+drop trigger if exists messages_broadcast_trg on public.messages;
 create trigger messages_broadcast_trg
   after insert or update on public.messages
   for each row execute function private.broadcast_message_change();
@@ -896,20 +961,28 @@ values
 on conflict (id) do nothing;
 
 -- Storage object policies
+drop policy if exists "avatars_upload_own" on storage.objects;
 create policy "avatars_upload_own" on storage.objects for insert to authenticated
   with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "avatars_update_own" on storage.objects;
 create policy "avatars_update_own" on storage.objects for update to authenticated
   using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "banners_upload_own" on storage.objects;
 create policy "banners_upload_own" on storage.objects for insert to authenticated
   with check (bucket_id = 'banners' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "attachments_select_member" on storage.objects;
 create policy "attachments_select_member" on storage.objects for select to authenticated
   using (bucket_id = 'attachments' and private.can_view_channel(((storage.foldername(name))[1])::uuid));
+drop policy if exists "attachments_insert_member" on storage.objects;
 create policy "attachments_insert_member" on storage.objects for insert to authenticated
   with check (bucket_id = 'attachments' and private.can_send_channel(((storage.foldername(name))[1])::uuid));
+drop policy if exists "emojis_insert_auth" on storage.objects;
 create policy "emojis_insert_auth" on storage.objects for insert to authenticated
   with check (bucket_id = 'emojis' and private.has_perm(((storage.foldername(name))[1])::uuid, null, 16384));
+drop policy if exists "soundboard_select_auth" on storage.objects;
 create policy "soundboard_select_auth" on storage.objects for select to authenticated
   using (bucket_id = 'soundboard');
+drop policy if exists "soundboard_insert_own" on storage.objects;
 create policy "soundboard_insert_own" on storage.objects for insert to authenticated
   with check (bucket_id = 'soundboard' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
@@ -1169,30 +1242,40 @@ grant select, insert on public.moderation_actions to authenticated;
 grant select, insert, update on public.reports to authenticated;
 
 -- server_profiles
+drop policy if exists "srv_profiles_select" on public.server_profiles;
 create policy "srv_profiles_select" on public.server_profiles for select to authenticated
   using (server_id in (select private.user_server_ids()));
+drop policy if exists "srv_profiles_insert_own" on public.server_profiles;
 create policy "srv_profiles_insert_own" on public.server_profiles for insert to authenticated
   with check (user_id = (select auth.uid()) and server_id in (select private.user_server_ids()));
+drop policy if exists "srv_profiles_update_own" on public.server_profiles;
 create policy "srv_profiles_update_own" on public.server_profiles for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "srv_profiles_delete_own" on public.server_profiles;
 create policy "srv_profiles_delete_own" on public.server_profiles for delete to authenticated
   using (user_id = (select auth.uid()));
 
 -- dm_threads & dm_members
+drop policy if exists "dm_threads_select" on public.dm_threads;
 create policy "dm_threads_select" on public.dm_threads for select to authenticated
   using (owner_id = (select auth.uid()) or private.is_dm_member(id));
+drop policy if exists "dm_threads_insert" on public.dm_threads;
 create policy "dm_threads_insert" on public.dm_threads for insert to authenticated
   with check (owner_id = (select auth.uid()));
+drop policy if exists "dm_threads_update" on public.dm_threads;
 create policy "dm_threads_update" on public.dm_threads for update to authenticated
   using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
 
+drop policy if exists "dm_members_select" on public.dm_members;
 create policy "dm_members_select" on public.dm_members for select to authenticated
   using (private.is_dm_member(thread_id));
+drop policy if exists "dm_members_insert" on public.dm_members;
 create policy "dm_members_insert" on public.dm_members for insert to authenticated
   with check (
     user_id = (select auth.uid())
     or exists (select 1 from public.dm_threads t where t.id = thread_id and t.owner_id = (select auth.uid()))
   );
+drop policy if exists "dm_members_delete" on public.dm_members;
 create policy "dm_members_delete" on public.dm_members for delete to authenticated
   using (
     user_id = (select auth.uid())
@@ -1200,20 +1283,27 @@ create policy "dm_members_delete" on public.dm_members for delete to authenticat
   );
 
 -- polls / poll_options / poll_votes
+drop policy if exists "polls_select" on public.polls;
 create policy "polls_select" on public.polls for select to authenticated
   using (private.can_view_channel(channel_id));
+drop policy if exists "polls_insert" on public.polls;
 create policy "polls_insert" on public.polls for insert to authenticated
   with check (creator_id = (select auth.uid()) and private.can_send_channel(channel_id));
+drop policy if exists "polls_delete" on public.polls;
 create policy "polls_delete" on public.polls for delete to authenticated
   using (creator_id = (select auth.uid()));
 
+drop policy if exists "poll_opts_select" on public.poll_options;
 create policy "poll_opts_select" on public.poll_options for select to authenticated
   using (exists (select 1 from public.polls p where p.id = poll_id and private.can_view_channel(p.channel_id)));
+drop policy if exists "poll_opts_insert" on public.poll_options;
 create policy "poll_opts_insert" on public.poll_options for insert to authenticated
   with check (exists (select 1 from public.polls p where p.id = poll_id and p.creator_id = (select auth.uid())));
+drop policy if exists "poll_opts_delete" on public.poll_options;
 create policy "poll_opts_delete" on public.poll_options for delete to authenticated
   using (exists (select 1 from public.polls p where p.id = poll_id and p.creator_id = (select auth.uid())));
 
+drop policy if exists "poll_votes_select" on public.poll_votes;
 create policy "poll_votes_select" on public.poll_votes for select to authenticated
   using (
     user_id = (select auth.uid())
@@ -1222,6 +1312,7 @@ create policy "poll_votes_select" on public.poll_votes for select to authenticat
       where p.id = poll_id and not p.is_anonymous and private.can_view_channel(p.channel_id)
     )
   );
+drop policy if exists "poll_votes_insert" on public.poll_votes;
 create policy "poll_votes_insert" on public.poll_votes for insert to authenticated
   with check (
     user_id = (select auth.uid())
@@ -1232,18 +1323,25 @@ create policy "poll_votes_insert" on public.poll_votes for insert to authenticat
         and (p.expires_at is null or p.expires_at > now())
     )
   );
+drop policy if exists "poll_votes_delete_own" on public.poll_votes;
 create policy "poll_votes_delete_own" on public.poll_votes for delete to authenticated
   using (user_id = (select auth.uid()));
 
 -- bookmarks (strictly personal)
+drop policy if exists "bookmarks_select_own" on public.bookmarks;
 create policy "bookmarks_select_own" on public.bookmarks for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists "bookmarks_insert_own" on public.bookmarks;
 create policy "bookmarks_insert_own" on public.bookmarks for insert to authenticated with check (user_id = (select auth.uid()));
+drop policy if exists "bookmarks_update_own" on public.bookmarks;
 create policy "bookmarks_update_own" on public.bookmarks for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "bookmarks_delete_own" on public.bookmarks;
 create policy "bookmarks_delete_own" on public.bookmarks for delete to authenticated using (user_id = (select auth.uid()));
 
 -- moderation_actions (mods/admins only)
+drop policy if exists "mod_actions_select" on public.moderation_actions;
 create policy "mod_actions_select" on public.moderation_actions for select to authenticated
   using (private.has_perm(server_id, null, 32768));
+drop policy if exists "mod_actions_insert" on public.moderation_actions;
 create policy "mod_actions_insert" on public.moderation_actions for insert to authenticated
   with check (
     actor_id = (select auth.uid())
@@ -1251,10 +1349,13 @@ create policy "mod_actions_insert" on public.moderation_actions for insert to au
   );
 
 -- reports
+drop policy if exists "reports_select_own_or_mod" on public.reports;
 create policy "reports_select_own_or_mod" on public.reports for select to authenticated
   using (reporter_id = (select auth.uid()) or (server_id is not null and private.has_perm(server_id, null, 32768)));
+drop policy if exists "reports_insert_own" on public.reports;
 create policy "reports_insert_own" on public.reports for insert to authenticated
   with check (reporter_id = (select auth.uid()));
+drop policy if exists "reports_update_mod" on public.reports;
 create policy "reports_update_mod" on public.reports for update to authenticated
   using (server_id is not null and private.has_perm(server_id, null, 32768))
   with check (server_id is not null and private.has_perm(server_id, null, 32768));
@@ -1264,6 +1365,7 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('server-emojis', 'server-emojis', true, 524288, array['image/webp','image/png','image/gif'])
 on conflict (id) do nothing;
 
+drop policy if exists "server_emojis_insert_auth" on storage.objects;
 create policy "server_emojis_insert_auth" on storage.objects for insert to authenticated
   with check (bucket_id = 'server-emojis' and private.has_perm(((storage.foldername(name))[1])::uuid, null, 16384));
 
@@ -2035,6 +2137,7 @@ create policy "server_templates_select" on public.server_templates
     or (server_id is not null and private.has_server_perm(server_id, 8192::bigint))
   );
 
+drop policy if exists "server_templates_insert" on public.server_templates;
 create policy "server_templates_insert" on public.server_templates
   for insert to authenticated
   with check (
@@ -2042,6 +2145,7 @@ create policy "server_templates_insert" on public.server_templates
     and (server_id is null or private.has_server_perm(server_id, 8192::bigint))
   );
 
+drop policy if exists "server_templates_update" on public.server_templates;
 create policy "server_templates_update" on public.server_templates
   for update to authenticated
   using (
@@ -2053,6 +2157,7 @@ create policy "server_templates_update" on public.server_templates
     or (server_id is not null and private.has_server_perm(server_id, 8192::bigint))
   );
 
+drop policy if exists "server_templates_delete" on public.server_templates;
 create policy "server_templates_delete" on public.server_templates
   for delete to authenticated
   using (
@@ -2078,6 +2183,7 @@ create policy "webhooks_insert" on public.webhooks
     and exists (select 1 from public.channels c where c.id = channel_id and c.server_id = webhooks.server_id)
   );
 
+drop policy if exists "webhooks_update" on public.webhooks;
 create policy "webhooks_update" on public.webhooks
   for update to authenticated
   using (private.has_server_perm(server_id, 16777216::bigint))
@@ -2086,6 +2192,7 @@ create policy "webhooks_update" on public.webhooks
     and exists (select 1 from public.channels c where c.id = channel_id and c.server_id = webhooks.server_id)
   );
 
+drop policy if exists "webhooks_delete" on public.webhooks;
 create policy "webhooks_delete" on public.webhooks
   for delete to authenticated
   using (private.has_server_perm(server_id, 16777216::bigint));
@@ -2113,6 +2220,7 @@ create policy "bans_insert_mod" on public.server_bans
     )
   );
 
+drop policy if exists "bans_delete_mod" on public.server_bans;
 create policy "bans_delete_mod" on public.server_bans
   for delete to authenticated
   using (private.has_server_perm(server_id, 512::bigint));
@@ -2130,6 +2238,7 @@ create policy "member_timeouts_select" on public.member_timeouts
     or private.has_server_perm(server_id, 1024::bigint)
   );
 
+drop policy if exists "member_timeouts_insert" on public.member_timeouts;
 create policy "member_timeouts_insert" on public.member_timeouts
   for insert to authenticated
   with check (
@@ -2139,11 +2248,13 @@ create policy "member_timeouts_insert" on public.member_timeouts
     and expires_at <= now() + interval '28 days'
   );
 
+drop policy if exists "member_timeouts_update" on public.member_timeouts;
 create policy "member_timeouts_update" on public.member_timeouts
   for update to authenticated
   using (private.can_act_on_member(server_id, user_id, 1024::bigint))
   with check (private.can_act_on_member(server_id, user_id, 1024::bigint));
 
+drop policy if exists "member_timeouts_delete" on public.member_timeouts;
 create policy "member_timeouts_delete" on public.member_timeouts
   for delete to authenticated
   using (private.can_act_on_member(server_id, user_id, 1024::bigint));
@@ -2166,6 +2277,7 @@ create policy "message_threads_insert" on public.message_threads
     and exists (select 1 from public.channels c where c.id = channel_id and c.server_id = message_threads.server_id)
   );
 
+drop policy if exists "message_threads_update" on public.message_threads;
 create policy "message_threads_update" on public.message_threads
   for update to authenticated
   using (
@@ -2179,6 +2291,7 @@ create policy "message_threads_update" on public.message_threads
     or private.has_server_perm(server_id, 2048::bigint)
   );
 
+drop policy if exists "message_threads_delete" on public.message_threads;
 create policy "message_threads_delete" on public.message_threads
   for delete to authenticated
   using (
@@ -2205,11 +2318,13 @@ create policy "server_members_insert_self_or_owner" on public.server_members
     )
   );
 
+drop policy if exists "server_members_update_self_or_mod" on public.server_members;
 create policy "server_members_update_self_or_mod" on public.server_members
   for update to authenticated
   using (user_id = (select auth.uid()) or private.can_act_on_member(server_id, user_id, 1024::bigint))
   with check (user_id = (select auth.uid()) or private.can_act_on_member(server_id, user_id, 1024::bigint));
 
+drop policy if exists "server_members_delete_self_or_kick" on public.server_members;
 create policy "server_members_delete_self_or_kick" on public.server_members
   for delete to authenticated
   using (
@@ -2236,6 +2351,7 @@ create policy "roles_insert_manage" on public.roles
     and not is_default
   );
 
+drop policy if exists "roles_update_manage" on public.roles;
 create policy "roles_update_manage" on public.roles
   for update to authenticated
   using (private.can_modify_role(server_id, position))
@@ -2244,6 +2360,7 @@ create policy "roles_update_manage" on public.roles
     and private.can_grant_perm_bits(server_id, permissions)
   );
 
+drop policy if exists "roles_delete_manage" on public.roles;
 create policy "roles_delete_manage" on public.roles
   for delete to authenticated
   using (private.can_modify_role(server_id, position) and not is_default);
@@ -2272,6 +2389,7 @@ create policy "member_roles_insert_manage" on public.member_roles
     )
   );
 
+drop policy if exists "member_roles_delete_manage" on public.member_roles;
 create policy "member_roles_delete_manage" on public.member_roles
   for delete to authenticated
   using (
@@ -2318,6 +2436,7 @@ create policy "invites_insert_member" on public.server_invites
     and private.has_server_perm(server_id, 524288::bigint)
   );
 
+drop policy if exists "invites_update_revoke" on public.server_invites;
 create policy "invites_update_revoke" on public.server_invites
   for update to authenticated
   using (created_by = (select auth.uid()) or private.has_server_perm(server_id, 8192::bigint))
@@ -5110,21 +5229,28 @@ grant select, update, delete on public.notifications to authenticated;
 grant select, insert, update, delete on public.voice_room_participants to authenticated;
 
 -- forum_tags
+drop policy if exists "forum_tags_select" on public.forum_tags;
 create policy "forum_tags_select" on public.forum_tags for select to authenticated
   using (private.can_view_channel(channel_id));
+drop policy if exists "forum_tags_insert" on public.forum_tags;
 create policy "forum_tags_insert" on public.forum_tags for insert to authenticated
   with check (private.has_perm(server_id, channel_id, 2048::bigint));
+drop policy if exists "forum_tags_update" on public.forum_tags;
 create policy "forum_tags_update" on public.forum_tags for update to authenticated
   using (private.has_perm(server_id, channel_id, 2048::bigint))
   with check (private.has_perm(server_id, channel_id, 2048::bigint));
+drop policy if exists "forum_tags_delete" on public.forum_tags;
 create policy "forum_tags_delete" on public.forum_tags for delete to authenticated
   using (private.has_perm(server_id, channel_id, 2048::bigint));
 
 -- forum_posts
+drop policy if exists "forum_posts_select" on public.forum_posts;
 create policy "forum_posts_select" on public.forum_posts for select to authenticated
   using (private.can_view_channel(channel_id));
+drop policy if exists "forum_posts_insert" on public.forum_posts;
 create policy "forum_posts_insert" on public.forum_posts for insert to authenticated
   with check (author_id = (select auth.uid()) and private.can_send_channel(channel_id));
+drop policy if exists "forum_posts_update" on public.forum_posts;
 create policy "forum_posts_update" on public.forum_posts for update to authenticated
   using (
     (author_id = (select auth.uid()) and not is_locked and private.can_send_channel(channel_id))
@@ -5136,6 +5262,7 @@ create policy "forum_posts_update" on public.forum_posts for update to authentic
     or private.has_perm(server_id, channel_id, 8::bigint)
     or private.has_server_perm(server_id, 2048::bigint)
   );
+drop policy if exists "forum_posts_delete" on public.forum_posts;
 create policy "forum_posts_delete" on public.forum_posts for delete to authenticated
   using (
     author_id = (select auth.uid())
@@ -5144,8 +5271,10 @@ create policy "forum_posts_delete" on public.forum_posts for delete to authentic
   );
 
 -- stage_sessions
+drop policy if exists "stage_sessions_select" on public.stage_sessions;
 create policy "stage_sessions_select" on public.stage_sessions for select to authenticated
   using (private.can_view_channel(channel_id));
+drop policy if exists "stage_sessions_insert" on public.stage_sessions;
 create policy "stage_sessions_insert" on public.stage_sessions for insert to authenticated
   with check (
     host_id = (select auth.uid())
@@ -5155,6 +5284,7 @@ create policy "stage_sessions_insert" on public.stage_sessions for insert to aut
       or private.has_perm(server_id, channel_id, 4194304::bigint)
     )
   );
+drop policy if exists "stage_sessions_update" on public.stage_sessions;
 create policy "stage_sessions_update" on public.stage_sessions for update to authenticated
   using (
     private.has_perm(server_id, channel_id, 2048::bigint)
@@ -5166,6 +5296,7 @@ create policy "stage_sessions_update" on public.stage_sessions for update to aut
     or private.has_perm(server_id, channel_id, 1048576::bigint)
     or private.has_perm(server_id, channel_id, 4194304::bigint)
   );
+drop policy if exists "stage_sessions_delete" on public.stage_sessions;
 create policy "stage_sessions_delete" on public.stage_sessions for delete to authenticated
   using (
     private.has_perm(server_id, channel_id, 2048::bigint)
@@ -5174,8 +5305,10 @@ create policy "stage_sessions_delete" on public.stage_sessions for delete to aut
   );
 
 -- stage_participants
+drop policy if exists "stage_participants_select" on public.stage_participants;
 create policy "stage_participants_select" on public.stage_participants for select to authenticated
   using (private.can_view_channel(channel_id));
+drop policy if exists "stage_participants_insert" on public.stage_participants;
 create policy "stage_participants_insert" on public.stage_participants for insert to authenticated
   with check (
     private.can_view_channel(channel_id)
@@ -5186,6 +5319,7 @@ create policy "stage_participants_insert" on public.stage_participants for inser
       or private.has_perm(server_id, channel_id, 4194304::bigint)
     )
   );
+drop policy if exists "stage_participants_update" on public.stage_participants;
 create policy "stage_participants_update" on public.stage_participants for update to authenticated
   using (
     user_id = (select auth.uid())
@@ -5199,6 +5333,7 @@ create policy "stage_participants_update" on public.stage_participants for updat
     or private.has_perm(server_id, channel_id, 1048576::bigint)
     or private.has_perm(server_id, channel_id, 4194304::bigint)
   );
+drop policy if exists "stage_participants_delete" on public.stage_participants;
 create policy "stage_participants_delete" on public.stage_participants for delete to authenticated
   using (
     user_id = (select auth.uid())
@@ -5208,41 +5343,51 @@ create policy "stage_participants_delete" on public.stage_participants for delet
   );
 
 -- automod_rules
+drop policy if exists "automod_rules_select" on public.automod_rules;
 create policy "automod_rules_select" on public.automod_rules for select to authenticated
   using (
     private.has_server_perm(server_id, 8192::bigint)
     or private.has_server_perm(server_id, 32768::bigint)
     or private.has_server_perm(server_id, 8::bigint)
   );
+drop policy if exists "automod_rules_insert" on public.automod_rules;
 create policy "automod_rules_insert" on public.automod_rules for insert to authenticated
   with check (created_by = (select auth.uid()) and private.has_server_perm(server_id, 8192::bigint));
+drop policy if exists "automod_rules_update" on public.automod_rules;
 create policy "automod_rules_update" on public.automod_rules for update to authenticated
   using (private.has_server_perm(server_id, 8192::bigint))
   with check (private.has_server_perm(server_id, 8192::bigint));
+drop policy if exists "automod_rules_delete" on public.automod_rules;
 create policy "automod_rules_delete" on public.automod_rules for delete to authenticated
   using (private.has_server_perm(server_id, 8192::bigint));
 
 -- server_safety_settings
+drop policy if exists "server_safety_select" on public.server_safety_settings;
 create policy "server_safety_select" on public.server_safety_settings for select to authenticated
   using (server_id in (select private.user_server_ids()));
+drop policy if exists "server_safety_insert" on public.server_safety_settings;
 create policy "server_safety_insert" on public.server_safety_settings for insert to authenticated
   with check (updated_by = (select auth.uid()) and private.has_server_perm(server_id, 8192::bigint));
+drop policy if exists "server_safety_update" on public.server_safety_settings;
 create policy "server_safety_update" on public.server_safety_settings for update to authenticated
   using (private.has_server_perm(server_id, 8192::bigint))
   with check (updated_by = (select auth.uid()) and private.has_server_perm(server_id, 8192::bigint));
 
 -- member_warnings
+drop policy if exists "member_warnings_select" on public.member_warnings;
 create policy "member_warnings_select" on public.member_warnings for select to authenticated
   using (
     target_user_id = (select auth.uid())
     or private.has_server_perm(server_id, 1024::bigint)
     or private.has_server_perm(server_id, 32768::bigint)
   );
+drop policy if exists "member_warnings_insert" on public.member_warnings;
 create policy "member_warnings_insert" on public.member_warnings for insert to authenticated
   with check (
     issuer_id = (select auth.uid())
     and private.can_act_on_member(server_id, target_user_id, 1024::bigint)
   );
+drop policy if exists "member_warnings_update" on public.member_warnings;
 create policy "member_warnings_update" on public.member_warnings for update to authenticated
   using (
     target_user_id = (select auth.uid())
@@ -5252,25 +5397,32 @@ create policy "member_warnings_update" on public.member_warnings for update to a
     target_user_id = (select auth.uid())
     or private.can_act_on_member(server_id, target_user_id, 1024::bigint)
   );
+drop policy if exists "member_warnings_delete" on public.member_warnings;
 create policy "member_warnings_delete" on public.member_warnings for delete to authenticated
   using (private.can_act_on_member(server_id, target_user_id, 256::bigint));
 
 -- xp_settings
+drop policy if exists "xp_settings_select" on public.xp_settings;
 create policy "xp_settings_select" on public.xp_settings for select to authenticated
   using (server_id in (select private.user_server_ids()));
+drop policy if exists "xp_settings_insert" on public.xp_settings;
 create policy "xp_settings_insert" on public.xp_settings for insert to authenticated
   with check (private.has_server_perm(server_id, 8192::bigint));
+drop policy if exists "xp_settings_update" on public.xp_settings;
 create policy "xp_settings_update" on public.xp_settings for update to authenticated
   using (private.has_server_perm(server_id, 8192::bigint))
   with check (private.has_server_perm(server_id, 8192::bigint));
 
 -- member_xp (SELECT-only; zero client INSERT/UPDATE/DELETE!)
+drop policy if exists "member_xp_select" on public.member_xp;
 create policy "member_xp_select" on public.member_xp for select to authenticated
   using (server_id in (select private.user_server_ids()));
 
 -- xp_reward_roles
+drop policy if exists "xp_reward_roles_select" on public.xp_reward_roles;
 create policy "xp_reward_roles_select" on public.xp_reward_roles for select to authenticated
   using (server_id in (select private.user_server_ids()));
+drop policy if exists "xp_reward_roles_insert" on public.xp_reward_roles;
 create policy "xp_reward_roles_insert" on public.xp_reward_roles for insert to authenticated
   with check (
     exists (
@@ -5282,6 +5434,7 @@ create policy "xp_reward_roles_insert" on public.xp_reward_roles for insert to a
         and private.can_grant_perm_bits(xp_reward_roles.server_id, r.permissions)
     )
   );
+drop policy if exists "xp_reward_roles_update" on public.xp_reward_roles;
 create policy "xp_reward_roles_update" on public.xp_reward_roles for update to authenticated
   using (private.has_server_perm(server_id, 4096::bigint))
   with check (
@@ -5294,20 +5447,24 @@ create policy "xp_reward_roles_update" on public.xp_reward_roles for update to a
         and private.can_grant_perm_bits(xp_reward_roles.server_id, r.permissions)
     )
   );
+drop policy if exists "xp_reward_roles_delete" on public.xp_reward_roles;
 create policy "xp_reward_roles_delete" on public.xp_reward_roles for delete to authenticated
   using (private.has_server_perm(server_id, 4096::bigint));
 
 -- scheduled_events
+drop policy if exists "scheduled_events_select" on public.scheduled_events;
 create policy "scheduled_events_select" on public.scheduled_events for select to authenticated
   using (
     server_id in (select private.user_server_ids())
     and (channel_id is null or private.can_view_channel(channel_id))
   );
+drop policy if exists "scheduled_events_insert" on public.scheduled_events;
 create policy "scheduled_events_insert" on public.scheduled_events for insert to authenticated
   with check (
     creator_id = (select auth.uid())
     and (private.has_server_perm(server_id, 8192::bigint) or private.has_server_perm(server_id, 2048::bigint))
   );
+drop policy if exists "scheduled_events_update" on public.scheduled_events;
 create policy "scheduled_events_update" on public.scheduled_events for update to authenticated
   using (
     creator_id = (select auth.uid())
@@ -5319,6 +5476,7 @@ create policy "scheduled_events_update" on public.scheduled_events for update to
     or private.has_server_perm(server_id, 8192::bigint)
     or private.has_server_perm(server_id, 2048::bigint)
   );
+drop policy if exists "scheduled_events_delete" on public.scheduled_events;
 create policy "scheduled_events_delete" on public.scheduled_events for delete to authenticated
   using (
     creator_id = (select auth.uid())
@@ -5327,6 +5485,7 @@ create policy "scheduled_events_delete" on public.scheduled_events for delete to
   );
 
 -- event_rsvps
+drop policy if exists "event_rsvps_select" on public.event_rsvps;
 create policy "event_rsvps_select" on public.event_rsvps for select to authenticated
   using (
     exists (
@@ -5336,6 +5495,7 @@ create policy "event_rsvps_select" on public.event_rsvps for select to authentic
         and (e.channel_id is null or private.can_view_channel(e.channel_id))
     )
   );
+drop policy if exists "event_rsvps_insert" on public.event_rsvps;
 create policy "event_rsvps_insert" on public.event_rsvps for insert to authenticated
   with check (
     user_id = (select auth.uid())
@@ -5346,13 +5506,16 @@ create policy "event_rsvps_insert" on public.event_rsvps for insert to authentic
         and (e.channel_id is null or private.can_view_channel(e.channel_id))
     )
   );
+drop policy if exists "event_rsvps_update" on public.event_rsvps;
 create policy "event_rsvps_update" on public.event_rsvps for update to authenticated
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
+drop policy if exists "event_rsvps_delete" on public.event_rsvps;
 create policy "event_rsvps_delete" on public.event_rsvps for delete to authenticated
   using (user_id = (select auth.uid()));
 
 -- support_tickets
+drop policy if exists "support_tickets_select" on public.support_tickets;
 create policy "support_tickets_select" on public.support_tickets for select to authenticated
   using (
     creator_id = (select auth.uid())
@@ -5360,11 +5523,13 @@ create policy "support_tickets_select" on public.support_tickets for select to a
     or private.has_server_perm(server_id, 32768::bigint)
     or private.has_server_perm(server_id, 8192::bigint)
   );
+drop policy if exists "support_tickets_insert" on public.support_tickets;
 create policy "support_tickets_insert" on public.support_tickets for insert to authenticated
   with check (
     creator_id = (select auth.uid())
     and server_id in (select private.user_server_ids())
   );
+drop policy if exists "support_tickets_update" on public.support_tickets;
 create policy "support_tickets_update" on public.support_tickets for update to authenticated
   using (
     creator_id = (select auth.uid())
@@ -5378,21 +5543,27 @@ create policy "support_tickets_update" on public.support_tickets for update to a
     or private.has_server_perm(server_id, 32768::bigint)
     or private.has_server_perm(server_id, 8192::bigint)
   );
+drop policy if exists "support_tickets_delete" on public.support_tickets;
 create policy "support_tickets_delete" on public.support_tickets for delete to authenticated
   using (private.has_server_perm(server_id, 8192::bigint));
 
 -- welcome_settings
+drop policy if exists "welcome_settings_select" on public.welcome_settings;
 create policy "welcome_settings_select" on public.welcome_settings for select to authenticated
   using (server_id in (select private.user_server_ids()));
+drop policy if exists "welcome_settings_insert" on public.welcome_settings;
 create policy "welcome_settings_insert" on public.welcome_settings for insert to authenticated
   with check (private.has_server_perm(server_id, 8192::bigint));
+drop policy if exists "welcome_settings_update" on public.welcome_settings;
 create policy "welcome_settings_update" on public.welcome_settings for update to authenticated
   using (private.has_server_perm(server_id, 8192::bigint))
   with check (private.has_server_perm(server_id, 8192::bigint));
 
 -- auto_roles
+drop policy if exists "auto_roles_select" on public.auto_roles;
 create policy "auto_roles_select" on public.auto_roles for select to authenticated
   using (server_id in (select private.user_server_ids()));
+drop policy if exists "auto_roles_insert" on public.auto_roles;
 create policy "auto_roles_insert" on public.auto_roles for insert to authenticated
   with check (
     exists (
@@ -5404,49 +5575,65 @@ create policy "auto_roles_insert" on public.auto_roles for insert to authenticat
         and private.can_grant_perm_bits(auto_roles.server_id, r.permissions)
     )
   );
+drop policy if exists "auto_roles_delete" on public.auto_roles;
 create policy "auto_roles_delete" on public.auto_roles for delete to authenticated
   using (private.has_server_perm(server_id, 4096::bigint));
 
 -- connected_accounts
+drop policy if exists "connected_accounts_select" on public.connected_accounts;
 create policy "connected_accounts_select" on public.connected_accounts for select to authenticated
   using (user_id = (select auth.uid()) or visible = true);
+drop policy if exists "connected_accounts_insert" on public.connected_accounts;
 create policy "connected_accounts_insert" on public.connected_accounts for insert to authenticated
   with check (user_id = (select auth.uid()));
+drop policy if exists "connected_accounts_update" on public.connected_accounts;
 create policy "connected_accounts_update" on public.connected_accounts for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "connected_accounts_delete" on public.connected_accounts;
 create policy "connected_accounts_delete" on public.connected_accounts for delete to authenticated
   using (user_id = (select auth.uid()));
 
 -- server_folders (strictly personal)
+drop policy if exists "server_folders_select" on public.server_folders;
 create policy "server_folders_select" on public.server_folders for select to authenticated
   using (user_id = (select auth.uid()));
+drop policy if exists "server_folders_insert" on public.server_folders;
 create policy "server_folders_insert" on public.server_folders for insert to authenticated
   with check (user_id = (select auth.uid()));
+drop policy if exists "server_folders_update" on public.server_folders;
 create policy "server_folders_update" on public.server_folders for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "server_folders_delete" on public.server_folders;
 create policy "server_folders_delete" on public.server_folders for delete to authenticated
   using (user_id = (select auth.uid()));
 
 -- notifications (strictly isolated to recipient; no client INSERT)
+drop policy if exists "notifications_select_own" on public.notifications;
 create policy "notifications_select_own" on public.notifications for select to authenticated
   using (user_id = (select auth.uid()));
+drop policy if exists "notifications_update_own" on public.notifications;
 create policy "notifications_update_own" on public.notifications for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "notifications_delete_own" on public.notifications;
 create policy "notifications_delete_own" on public.notifications for delete to authenticated
   using (user_id = (select auth.uid()));
 
 -- voice_room_participants
+drop policy if exists "voice_room_participants_select" on public.voice_room_participants;
 create policy "voice_room_participants_select" on public.voice_room_participants for select to authenticated
   using (private.can_view_channel(channel_id));
+drop policy if exists "voice_room_participants_insert" on public.voice_room_participants;
 create policy "voice_room_participants_insert" on public.voice_room_participants for insert to authenticated
   with check (
     user_id = (select auth.uid())
     and private.can_view_channel(channel_id)
     and (server_id is null or private.has_perm(server_id, channel_id, 32::bigint))
   );
+drop policy if exists "voice_room_participants_update" on public.voice_room_participants;
 create policy "voice_room_participants_update" on public.voice_room_participants for update to authenticated
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
+drop policy if exists "voice_room_participants_delete" on public.voice_room_participants;
 create policy "voice_room_participants_delete" on public.voice_room_participants for delete to authenticated
   using (
     user_id = (select auth.uid())
@@ -5482,6 +5669,7 @@ create policy "voice_messages_insert_member" on storage.objects for insert to au
     and (storage.foldername(name))[2] = (select auth.uid())::text
     and private.can_send_channel(private.safe_uuid((storage.foldername(name))[1]))
   );
+drop policy if exists "voice_messages_delete_own" on storage.objects;
 create policy "voice_messages_delete_own" on storage.objects for delete to authenticated
   using (
     bucket_id = 'voice-messages'
@@ -5501,6 +5689,7 @@ create policy "custom_assets_insert_manage" on storage.objects for insert to aut
       or private.has_server_perm(private.safe_uuid((storage.foldername(name))[1]), 8192::bigint)
     )
   );
+drop policy if exists "custom_assets_update_manage" on storage.objects;
 create policy "custom_assets_update_manage" on storage.objects for update to authenticated
   using (
     bucket_id = 'custom-assets'
@@ -5509,6 +5698,7 @@ create policy "custom_assets_update_manage" on storage.objects for update to aut
       or private.has_server_perm(private.safe_uuid((storage.foldername(name))[1]), 8192::bigint)
     )
   );
+drop policy if exists "custom_assets_delete_manage" on storage.objects;
 create policy "custom_assets_delete_manage" on storage.objects for delete to authenticated
   using (
     bucket_id = 'custom-assets'
@@ -5675,6 +5865,7 @@ create policy "server_icons_update_manage" on storage.objects for update to auth
     bucket_id = 'server-icons'
     and private.has_server_perm(private.safe_uuid((storage.foldername(name))[1]), 8192::bigint)
   );
+drop policy if exists "server_icons_delete_manage" on storage.objects;
 create policy "server_icons_delete_manage" on storage.objects for delete to authenticated
   using (
     bucket_id = 'server-icons'
@@ -5698,6 +5889,7 @@ create policy "server_banners_update_manage" on storage.objects for update to au
     bucket_id = 'server-banners'
     and private.has_server_perm(private.safe_uuid((storage.foldername(name))[1]), 8192::bigint)
   );
+drop policy if exists "server_banners_delete_manage" on storage.objects;
 create policy "server_banners_delete_manage" on storage.objects for delete to authenticated
   using (
     bucket_id = 'server-banners'
@@ -5719,6 +5911,7 @@ create policy "group_icons_insert_member" on storage.objects for insert to authe
         and c.kind = 'group_dm'
     )
   );
+drop policy if exists "group_icons_update_member" on storage.objects;
 create policy "group_icons_update_member" on storage.objects for update to authenticated
   using (
     bucket_id = 'group-icons'
@@ -5740,6 +5933,7 @@ create policy "group_icons_update_member" on storage.objects for update to authe
         and c.kind = 'group_dm'
     )
   );
+drop policy if exists "group_icons_delete_member" on storage.objects;
 create policy "group_icons_delete_member" on storage.objects for delete to authenticated
   using (
     bucket_id = 'group-icons'
@@ -6980,3 +7174,26 @@ USING (
       AND c.kind = 'group_dm'
   )
 );
+
+-- >>>>>>>>>>>>>>>>>>>> 0025_soundboard_bucket_and_delete_policy.sql <<<<<<<<<<<<<<<<<<<<
+-- Ensure `soundboard` bucket matches SoundboardDrawer.tsx (5 MB / 60s MP3, WAV, M4A, AAC, FLAC, WebM, OGG)
+-- and allow owners to delete their own uploaded soundboard clips from storage.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'soundboard',
+  'soundboard',
+  false,
+  5242880,
+  array[
+    'audio/mpeg','audio/mp3','audio/wav','audio/x-wav','audio/wave',
+    'audio/mp4','audio/x-m4a','audio/aac','audio/flac','audio/x-flac',
+    'audio/webm','audio/ogg'
+  ]
+)
+on conflict (id) do update
+  set file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "soundboard_delete_own" on storage.objects;
+create policy "soundboard_delete_own" on storage.objects for delete to authenticated
+  using (bucket_id = 'soundboard' and (storage.foldername(name))[1] = (select auth.uid())::text);

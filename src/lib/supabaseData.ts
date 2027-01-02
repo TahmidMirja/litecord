@@ -1651,7 +1651,6 @@ export async function invokeVoiceModRemote(
   }
   const { data, error } = await sb.functions.invoke<{ ok?: boolean; error?: string }>('livekit-mod', {
     body: { channelId, targetUserId, action, muted, targetChannelId },
-    headers: { 'x-region': 'ap-south-1' },
   });
   if (error || !data?.ok) {
     return { ok: false, error: error?.message || data?.error || 'Moderation call failed' };
