@@ -90,8 +90,9 @@ export const SmoothInput = forwardRef<HTMLInputElement, SmoothInputProps>(functi
     setCaretH(h);
 
     const before = el.value.slice(0, start);
-    measure.textContent = before || '\u200b';
-    const measuredW = before ? measure.getBoundingClientRect().width : 0;
+    const measuredText = el.type === 'password' ? '•'.repeat(before.length) : before;
+    measure.textContent = measuredText || '\u200b';
+    const measuredW = measuredText ? measure.getBoundingClientRect().width : 0;
     const rawX = padLeft + measuredW - el.scrollLeft;
     const maxX = Math.max(padLeft, el.clientWidth - padRight - 2);
     const clampedX = Math.max(padLeft, Math.min(maxX, rawX));
@@ -139,7 +140,7 @@ export const SmoothInput = forwardRef<HTMLInputElement, SmoothInputProps>(functi
     );
   }
 
-  const showCustom = focused && caretVisible && !composing && !hasSelection && rest.type !== 'password';
+  const showCustom = focused && caretVisible && !composing && !hasSelection;
 
   return (
     <div className={`relative flex items-center min-w-0 ${wrapperClassName || 'flex-1'}`}>

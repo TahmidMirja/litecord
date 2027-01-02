@@ -27,6 +27,14 @@ import {
 } from '../lib/offlineOutbox';
 import { maybeEncryptOutgoingDm } from '../lib/dmE2eeState';
 import { getSupabase } from '../lib/supabase';
+import { getEffectiveServerConfig } from '../lib/serverConfig';
+import {
+  loadLocalReadStates,
+  mergeReadStateMaps,
+  persistChannelReadLocal,
+  persistChannelUnreadLocal,
+  resolveChannelUnread,
+} from '../lib/readStates';
 import { useOfflineStore } from './useOfflineStore';
 import {
   clearGlobalHotkeys,
@@ -53,6 +61,7 @@ import {
   fetchDmThreadsRemote,
   fetchFriendshipsRemote,
   fetchMyProfile,
+  fetchReadStatesRemote,
   fetchRemoteBookmarks,
   fetchRemoteMessages,
   fetchRemoteServersAndChannels,
@@ -1117,6 +1126,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectChannel: (channelId) => {
     const ch = get().channels.find((c) => c.id === channelId);
     const isVoiceLike = ch?.kind === 'voice' || ch?.kind === 'stage';
+    const existing = get().messagesByChannel[channelId];
+    const tailId = existing && existing.length > 0 ? existing[existing.length - 1].id : null;
+    const prevUid = get().authUserId;
+    if (prevUid && channelId) {
+      persistChannelReadLocal(getEffectiveServerConfig()?.supabaseUrl ?? null, prevUid, channelId, tailId, Date.now());
+    }
     set((s) => {
       const nextServerId = ch?.serverId ?? s.activeServerId;
       const nextVoiceId = isVoiceLike ? channelId : null;
@@ -1163,6 +1178,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   selectDm: (dmId) => {
+    if (dmId) {
+      const prevUid = get().authUserId;
+      const existing = get().messagesByChannel[dmId];
+      const tailId = existing && existing.length > 0 ? existing[existing.length - 1].id : null;
+      if (prevUid) {
+        persistChannelReadLocal(getEffectiveServerConfig()?.supabaseUrl ?? null, prevUid, dmId, tailId, Date.now());
+      }
+    }
     set((s) => {
       const prev: NavHistoryEntry = {
         viewMode: s.viewMode,
@@ -1361,6 +1384,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   markAllChannelsRead: () => get().markAllRead(),
   markChannelUnread: (channelId) => {
     if (!channelId) return;
+    const st = get();
+    if (st.authUserId) {
+      persistChannelUnreadLocal(getEffectiveServerConfig()?.supabaseUrl ?? null, st.authUserId, channelId);
+    }
     set((s) => ({
       unreadClearedChannels: { ...s.unreadClearedChannels, [channelId]: false },
       channels: s.channels.map((c) =>
@@ -1851,12 +1878,28 @@ export const useAppStore = create<AppState>((set, get) => ({
   refreshWorkspace: async () => {
     const uid = get().authUserId;
     if (!uid) return;
-    const [ws, dmRes, friends] = await Promise.all([
+    const serverUrl = getEffectiveServerConfig()?.supabaseUrl ?? null;
+    const [ws, dmRes, friends, remoteReadStates] = await Promise.all([
       fetchRemoteServersAndChannels(),
       fetchDmThreadsRemote(),
       fetchFriendshipsRemote(),
+      fetchReadStatesRemote(),
     ]);
     if (get().authUserId !== uid) return;
+
+    // Monotonic MAX merge of local + remote read states so seen channels/DMs NEVER reset to red on reopen
+    const mergedReadStates = mergeReadStateMaps(
+      loadLocalReadStates(serverUrl, uid),
+      remoteReadStates,
+    );
+    const persistedCleared: Record<string, boolean> = { ...get().unreadClearedChannels };
+    for (const [chId, rs] of Object.entries(mergedReadStates)) {
+      if (rs.explicitlyUnread) {
+        persistedCleared[chId] = false;
+      } else if (rs.lastReadAt > 0) {
+        persistedCleared[chId] = true;
+      }
+    }
 
     const nextUsers: Record<string, UserProfile> = { ...get().usersById };
     const savedNav = lastNavRestoredForUser !== uid ? loadLastNav(uid) : null;
@@ -1882,14 +1925,28 @@ export const useAppStore = create<AppState>((set, get) => ({
             ? 'dms'
             : get().viewMode;
 
+      const reconciledChannels = ws.channels.map((c) => {
+        const rs = mergedReadStates[c.id];
+        const msgs = get().messagesByChannel[c.id];
+        const tail = msgs && msgs.length > 0 ? msgs[msgs.length - 1] : undefined;
+        const resolved = resolveChannelUnread({
+          remoteUnread: c.unread ?? 0,
+          lastMessageAtMs: tail?.timestamp ?? null,
+          lastMessageId: tail?.id ?? null,
+          readState: rs,
+        });
+        return resolved === (c.unread ?? 0) ? c : { ...c, unread: resolved, mentions: resolved === 0 ? 0 : c.mentions };
+      });
+
       set({
         servers: ws.servers,
-        channels: ws.channels,
+        channels: reconciledChannels,
         serverOwners: ws.serverOwners,
         serverMembersById: ws.serverMembers,
         activeServerId: nextSrv,
         activeChannelId: nextCh,
         viewMode: nextViewMode,
+        unreadClearedChannels: persistedCleared,
       });
 
       if (nextViewMode === 'servers' && nextCh && isUuid(nextCh)) {
@@ -1907,7 +1964,19 @@ export const useAppStore = create<AppState>((set, get) => ({
           : get().activeDmId && dmRes.dms.some((d) => d.id === get().activeDmId)
             ? get().activeDmId
             : null;
-      set({ dms: dmRes.dms, activeDmId: nextDmId });
+      const reconciledDms = dmRes.dms.map((d) => {
+        const rs = mergedReadStates[d.id];
+        const msgs = get().messagesByChannel[d.id];
+        const tail = msgs && msgs.length > 0 ? msgs[msgs.length - 1] : undefined;
+        const resolved = resolveChannelUnread({
+          remoteUnread: d.unread ?? 0,
+          lastMessageAtMs: tail?.timestamp ?? null,
+          lastMessageId: tail?.id ?? null,
+          readState: rs,
+        });
+        return resolved === d.unread ? d : { ...d, unread: resolved };
+      });
+      set({ dms: reconciledDms, activeDmId: nextDmId, unreadClearedChannels: persistedCleared });
       if (savedNav?.viewMode === 'dms' && nextDmId && isUuid(nextDmId)) {
         void get().loadChannelHistory(nextDmId);
       }
@@ -2183,7 +2252,22 @@ export const useAppStore = create<AppState>((set, get) => ({
         threadParentId: null,
       };
       get().appendRemoteMessage(nextMsg);
-      if (uid) void dbUpsertMessages([toCachedMessageDto(nextMsg, uid)], uid).catch(() => {});
+      if (uid) {
+        void dbUpsertMessages([toCachedMessageDto(nextMsg, uid)], uid).catch(() => {});
+        const focusedRoom =
+          st.activeVoiceViewChannelId || (st.viewMode === 'dms' ? st.activeDmId : st.activeChannelId);
+        const docFocused = typeof document === 'undefined' || (!document.hidden && document.hasFocus());
+        if (focusedRoom === channelId && docFocused) {
+          persistChannelReadLocal(
+            getEffectiveServerConfig()?.supabaseUrl ?? null,
+            uid,
+            channelId,
+            nextMsg.id,
+            nextMsg.timestamp,
+          );
+          if (isUuid(channelId)) void markChannelReadRemote(channelId, nextMsg.id);
+        }
+      }
 
       const isDm = st.dms.some((dm) => dm.id === channelId);
       const isHidden = typeof document !== 'undefined' && document.hidden;

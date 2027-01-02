@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/media/hero-banner.svg" alt="LiteCord v1.4.2 — Calm, ultra-light, open-source voice, video & chat" width="100%" />
+  <img src="docs/media/hero-banner.svg" alt="LiteCord v1.5.0 — Calm, ultra-light, open-source voice, video & chat" width="100%" />
 
   <p align="center">
     <a href="https://github.com/TahmidMirja/litecord/releases/latest"><img src="https://img.shields.io/github/v/release/TahmidMirja/litecord?label=Release&color=4F7DF3&style=flat-square" alt="Latest Release" /></a>
@@ -13,13 +13,15 @@
 
   <p align="center">
     <strong>Download for Windows 10/11:</strong>
-    <a href="https://github.com/TahmidMirja/litecord/releases/latest/download/LiteCord_1.4.2_x64-setup.exe"><strong>LiteCord_1.4.2_x64-setup.exe</strong></a>
+    <a href="https://github.com/TahmidMirja/litecord/releases/latest/download/LiteCord_1.5.0_x64-setup.exe"><strong>LiteCord_1.5.0_x64-setup.exe</strong></a>
+    &nbsp;·&nbsp;
+    <a href="FEATURES.md"><strong>All Features (v1.5.0)</strong></a>
     &nbsp;·&nbsp;
     <a href="SELF_HOST_GUIDE.md"><strong>Visual Self-Host &amp; LAN Guide</strong></a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/TahmidMirja/litecord/releases/download/v1.4.2/LiteCord-v1.4.1-Setup-Walkthrough.mp4"><strong>60s Setup Walkthrough</strong></a>
+    <a href="https://github.com/TahmidMirja/litecord/releases/download/v1.5.0/LiteCord-v1.4.1-Setup-Walkthrough.mp4"><strong>60s Setup Walkthrough</strong></a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/TahmidMirja/litecord/releases/download/v1.4.2/LiteCord-v1.4.0-Intro.mp4"><strong>Full HD Intro Video</strong></a>
+    <a href="https://github.com/TahmidMirja/litecord/releases/download/v1.5.0/LiteCord-v1.4.0-Intro.mp4"><strong>Full HD Intro Video</strong></a>
   </p>
 </div>
 
@@ -28,10 +30,10 @@
 ## Set Up in 5 Minutes (or Offline in 10 Seconds)
 
 <div align="center">
-  <img src="docs/media/setup-walkthrough-preview.gif" alt="LiteCord v1.4.2 — 60-Second Animated Setup Walkthrough" width="760" />
+  <img src="docs/media/setup-walkthrough-preview.gif" alt="LiteCord v1.5.0 — 60-Second Animated Setup Walkthrough" width="760" />
   <br />
   <sub>
-    <a href="https://github.com/TahmidMirja/litecord/releases/download/v1.4.2/LiteCord-v1.4.1-Setup-Walkthrough.mp4">▶ Watch Full 60s Setup Walkthrough (1080p60 MP4)</a>
+    <a href="https://github.com/TahmidMirja/litecord/releases/download/v1.5.0/LiteCord-v1.4.1-Setup-Walkthrough.mp4">▶ Watch Full 60s Setup Walkthrough (1080p60 MP4)</a>
     &nbsp;·&nbsp;
     <a href="SELF_HOST_GUIDE.md">Open Zero-Confusion Visual Guide (2026/2027 Supabase UI) →</a>
   </sub>
@@ -45,7 +47,7 @@
   <img src="docs/media/litecord-intro-preview.gif" alt="LiteCord Intro Preview Animation" width="760" />
   <br />
   <sub>
-    <a href="https://github.com/TahmidMirja/litecord/releases/download/v1.4.2/LiteCord-v1.4.0-Intro.mp4">▶ Play / Download Full HD Intro Video (MP4)</a>
+    <a href="https://github.com/TahmidMirja/litecord/releases/download/v1.5.0/LiteCord-v1.4.0-Intro.mp4">▶ Play / Download Full HD Intro Video (MP4)</a>
     &nbsp;·&nbsp; Made in Bangladesh 🇧🇩 · Zero Nitro · Zero Ads · Zero Tracking
   </sub>
 </div>

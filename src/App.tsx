@@ -316,8 +316,27 @@ export default function App() {
   const [configReady, setConfigReady] = useState(false);
   const [hasServerConfig, setHasServerConfig] = useState(() => Boolean(getEffectiveServerConfig()));
   const [offlineStandalone, setOfflineStandalone] = useState(() => isStandaloneOfflineMode());
+  const [switchServerOpen, setSwitchServerOpen] = useState(false);
+  const [switchAccountOpen, setSwitchAccountOpen] = useState(false);
+  const [switchAccountEmail, setSwitchAccountEmail] = useState('');
   const authReady = useAppStore((s) => s.authReady);
   const authUserId = useAppStore((s) => s.authUserId);
+
+  // Global non-destructive navigation events from Settings / AuthGate / ServerConnectionCard
+  useEffect(() => {
+    const onSwitchServer = () => setSwitchServerOpen(true);
+    const onSwitchAccount = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ email?: string }>).detail;
+      setSwitchAccountEmail(detail?.email ?? '');
+      setSwitchAccountOpen(true);
+    };
+    window.addEventListener('lc:open-switch-server', onSwitchServer);
+    window.addEventListener('lc:open-switch-account', onSwitchAccount);
+    return () => {
+      window.removeEventListener('lc:open-switch-server', onSwitchServer);
+      window.removeEventListener('lc:open-switch-account', onSwitchAccount);
+    };
+  }, []);
   const authNotice = useAppStore((s) => s.authNotice);
   const pendingInviteCode = useAppStore((s) => s.pendingInviteCode);
   const viewMode = useAppStore((s) => s.viewMode);
@@ -1998,6 +2017,62 @@ export default function App() {
     );
   }
 
+  // Non-destructive Switch Server overlay (preserves active config, session & caches until connecting to a new server!)
+  if (switchServerOpen) {
+    const currentServerCfg = getEffectiveServerConfig();
+    return (
+      <LazyMotion features={domAnimation}>
+        <WindowControls />
+        <UiZoomHud />
+        <OfflineModalsHost />
+        <ServerSetupWizard
+          returnToServerName={currentServerCfg?.name ?? 'Current Server'}
+          onCancelSwitch={() => setSwitchServerOpen(false)}
+          onConnected={() => {
+            setSwitchServerOpen(false);
+            setOfflineStandalone(false);
+            setHasServerConfig(true);
+            retryAuthBoot();
+          }}
+          onEnterOffline={() => {
+            setSwitchServerOpen(false);
+            setOfflineStandalone(true);
+          }}
+        />
+      </LazyMotion>
+    );
+  }
+
+  // Non-destructive Switch Account overlay (keeps current session alive until new sign-in succeeds!)
+  if (switchAccountOpen && authUserId) {
+    const curProf = useAppStore.getState().remoteProfile;
+    const curUser = useAppStore.getState().usersById[authUserId];
+    return (
+      <LazyMotion features={domAnimation}>
+        <WindowControls />
+        <OfflineModePill />
+        <UiZoomHud />
+        <OfflineModalsHost />
+        <AuthGate
+          initialEmail={switchAccountEmail}
+          returnToAccount={{
+            displayName: curProf?.display_name || curUser?.displayName || 'Current Account',
+            username: curProf?.username || curUser?.username || undefined,
+          }}
+          onCancelSwitch={() => setSwitchAccountOpen(false)}
+          onOpenServerSetup={() => {
+            setSwitchAccountOpen(false);
+            setSwitchServerOpen(true);
+          }}
+          onAuthSuccess={() => {
+            setSwitchAccountOpen(false);
+            retryAuthBoot();
+          }}
+        />
+      </LazyMotion>
+    );
+  }
+
   // Real Auth Gate: zero fake logged-in workspace!
   if (!authUserId) {
     return (
@@ -2006,7 +2081,10 @@ export default function App() {
         <OfflineModePill />
         <UiZoomHud />
         <OfflineModalsHost />
-        <AuthGate notice={authNotice} />
+        <AuthGate
+          notice={authNotice}
+          onOpenServerSetup={() => setSwitchServerOpen(true)}
+        />
       </LazyMotion>
     );
   }

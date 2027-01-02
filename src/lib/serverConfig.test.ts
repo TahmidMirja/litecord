@@ -246,10 +246,19 @@ describe('BYOB serverConfig, Locked Invite Codes & Saved Servers', () => {
     expect(badKey.ok).toBe(false);
     expect(badKey.error).toContain('Publishable key');
 
-    // 4. Timeout AbortError
+    // 4. Timeout AbortError (includes Smart Paused-Project Tip when online!)
     fetchMock.mockRejectedValueOnce(Object.assign(new Error('aborted'), { name: 'AbortError' }));
     const timeoutRes = await testServerConnection('https://demo.supabase.co', anonKey);
     expect(timeoutRes.ok).toBe(false);
     expect(timeoutRes.error).toContain('7s');
+    expect(timeoutRes.error).toContain('may be paused');
+
+    // 5. HTTP 540 / 503 / 522 include Smart Paused-Project Tip
+    for (const code of [540, 503, 522]) {
+      fetchMock.mockResolvedValueOnce(new Response('paused', { status: code }));
+      const pRes = await testServerConnection('https://demo.supabase.co', anonKey);
+      expect(pRes.ok).toBe(false);
+      expect(pRes.error).toContain('Restore');
+    }
   });
 });

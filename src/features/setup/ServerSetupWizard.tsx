@@ -5,9 +5,11 @@
 //   3) Offline / Local LAN Mode (No account or internet required)
 // Plus local Saved Servers Quick-Switcher!
 // Global button order: Reset/Cancel/Back/Remove LEFT · Test/Unlock/Connect/Save RIGHT.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCircle2,
+  ChevronDown,
   Eye,
   EyeOff,
   KeyRound,
@@ -20,9 +22,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import { BrandMark } from '../../components/ui/BrandMark';
+import { SmoothInput } from '../../components/ui/SmoothCaret';
 import {
   decodeLockedServerInviteCode,
   decodeServerInviteCode,
+  encodeLockedServerInviteCode,
+  encodeServerInviteCode,
+  getEffectiveServerConfig,
   isLockedInviteCode,
   listSavedServers,
   removeSavedServer,
@@ -39,11 +45,35 @@ import { SelfHostGuideModal } from './SelfHostGuideModal';
 export interface ServerSetupWizardProps {
   onConnected: (config: ServerConfig) => void;
   onEnterOffline: () => void;
+  /** When opened non-destructively from Switch Server, returns cleanly without wiping config/caches. */
+  returnToServerName?: string | null;
+  onCancelSwitch?: () => void;
 }
 
-export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWizardProps) {
+export function ServerSetupWizard({
+  onConnected,
+  onEnterOffline,
+  returnToServerName = null,
+  onCancelSwitch,
+}: ServerSetupWizardProps) {
   const [tab, setTab] = useState<'invite' | 'custom' | 'offline'>('invite');
   const [guideOpen, setGuideOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [sharePass, setSharePass] = useState('');
+  const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const activeCfg = getEffectiveServerConfig();
+
+  useEffect(() => {
+    if (!returnToServerName || !onCancelSwitch) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCancelSwitch();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [returnToServerName, onCancelSwitch]);
 
   // Saved Servers quick-switcher
   const [savedServers, setSavedServers] = useState<SavedServerEntry[]>(() => listSavedServers());
@@ -211,6 +241,22 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
           backdropFilter: 'blur(18px)',
         }}
       >
+        {/* Top-left non-destructive Back button when switching servers */}
+        {returnToServerName && onCancelSwitch && (
+          <div className="flex items-center justify-between -mt-1">
+            <button
+              type="button"
+              data-testid="setup-back-to-server-top"
+              onClick={onCancelSwitch}
+              className="lc-press inline-flex items-center gap-1.5 h-8 px-3 rounded-[8px] text-[12px] font-medium cursor-pointer hover:bg-white/10"
+              style={{ color: 'var(--text-secondary)', border: '1px solid rgba(255,255,255,0.1)' }}
+            >
+              <ArrowLeft size={13} />
+              <span>Back to {returnToServerName}</span>
+            </button>
+          </div>
+        )}
+
         {/* Header */}
         <div className="flex items-center gap-3.5">
           <BrandMark size={44} />
@@ -375,8 +421,9 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
                   <span>Password-Locked Server Code Detected (AES-GCM-256)</span>
                 </div>
                 <div className="relative">
-                  <input
+                  <SmoothInput
                     type={showPassphrase ? 'text' : 'password'}
+                    wrapperClassName="w-full"
                     data-testid="locked-passphrase-input"
                     value={passphrase}
                     onChange={(e) => {
@@ -459,9 +506,10 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
               <label htmlFor="setup-server-name" className="text-[11.5px] font-medium" style={{ color: 'var(--text-secondary)' }}>
                 Server Display Name
               </label>
-              <input
+              <SmoothInput
                 id="setup-server-name"
                 type="text"
+                wrapperClassName="w-full"
                 value={serverName}
                 onChange={(e) => setServerName(e.target.value)}
                 placeholder="e.g. Squad HQ"
@@ -474,9 +522,10 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
               <label htmlFor="setup-supabase-url" className="text-[11.5px] font-medium" style={{ color: 'var(--text-secondary)' }}>
                 Supabase Project URL
               </label>
-              <input
+              <SmoothInput
                 id="setup-supabase-url"
                 type="url"
+                wrapperClassName="w-full"
                 value={supabaseUrl}
                 onChange={(e) => {
                   setSupabaseUrl(e.target.value);
@@ -602,6 +651,90 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
                 <span>Continue Offline / LAN Mode</span>
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Collapsible Share or Lock Your Server Code helper (Phase 5) */}
+        {(activeCfg || (supabaseUrl.trim() && supabaseAnonKey.trim())) && (
+          <div
+            className="rounded-[10px] overflow-hidden"
+            style={{ backgroundColor: 'rgba(10,12,16,0.5)', border: '1px solid rgba(255,255,255,0.08)' }}
+          >
+            <button
+              type="button"
+              onClick={() => setShareOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-3 py-2 text-[11.5px] font-medium cursor-pointer hover:bg-white/5"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Lock size={12} style={{ color: '#6D93F6' }} />
+                <span>Share or Lock Your Server Code</span>
+              </span>
+              <ChevronDown size={13} className={`transition-transform ${shareOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {shareOpen && (
+              <div className="px-3 pb-3 pt-1 space-y-2 text-[11.5px]">
+                <SmoothInput
+                  type="password"
+                  wrapperClassName="w-full"
+                  value={sharePass}
+                  onChange={(e) => setSharePass(e.target.value)}
+                  placeholder="Optional passphrase (min 6 chars) for encrypted backup code…"
+                  className="w-full h-8 px-2.5 rounded-[7px] text-[11.5px]"
+                  style={{ backgroundColor: 'rgba(10,12,16,0.85)', border: '1px solid rgba(255,255,255,0.12)', color: 'var(--text-primary)' }}
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = activeCfg ?? (supabaseUrl && supabaseAnonKey ? { name: serverName || 'My LiteCord Server', supabaseUrl, supabaseAnonKey } : null);
+                      if (!target) return;
+                      const v = validateServerConfig(target);
+                      if (!v.ok) { setShareStatus(v.error); return; }
+                      void navigator.clipboard.writeText(encodeServerInviteCode(v.config)).then(() => setShareStatus('Copied 1-Click Friend Code!'));
+                    }}
+                    className="h-7 px-2.5 rounded-[6px] text-[11px] font-medium cursor-pointer hover:bg-white/10"
+                    style={{ color: '#B6C7F5', border: '1px solid rgba(255,255,255,0.12)' }}
+                  >
+                    Copy 1-Click Code
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sharePass.trim().length < 6}
+                    onClick={() => {
+                      const target = activeCfg ?? (supabaseUrl && supabaseAnonKey ? { name: serverName || 'My LiteCord Server', supabaseUrl, supabaseAnonKey } : null);
+                      if (!target) return;
+                      const v = validateServerConfig(target);
+                      if (!v.ok) { setShareStatus(v.error); return; }
+                      void encodeLockedServerInviteCode(v.config, sharePass.trim())
+                        .then((code) => navigator.clipboard.writeText(code))
+                        .then(() => setShareStatus('Copied AES-GCM-256 Locked Code!'));
+                    }}
+                    className="h-7 px-2.5 rounded-[6px] text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+                    style={{ backgroundColor: 'var(--accent, #4F7DF3)', color: '#FFFFFF' }}
+                  >
+                    Copy Locked Code
+                  </button>
+                </div>
+                {shareStatus && <div className="text-[11px]" style={{ color: '#4ADE80' }}>{shareStatus}</div>}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Bottom-left non-destructive Back button when switching servers */}
+        {returnToServerName && onCancelSwitch && (
+          <div className="flex items-center justify-start pt-1" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+            <button
+              type="button"
+              data-testid="setup-back-to-server-bottom"
+              onClick={onCancelSwitch}
+              className="lc-press inline-flex items-center gap-1.5 h-8 px-3 rounded-[8px] text-[12px] font-medium cursor-pointer hover:bg-white/10"
+              style={{ color: 'var(--text-primary)', border: '1px solid rgba(255,255,255,0.12)' }}
+            >
+              <ArrowLeft size={13} />
+              <span>Back to {returnToServerName}</span>
+            </button>
           </div>
         )}
 

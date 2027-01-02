@@ -58,6 +58,7 @@ import {
   allowWebviewMediaPermissions,
   clearLocalCaches,
   getStorageSummary,
+  isTauri,
   openSafeUrl,
   openWindowsMicSettings,
   openWindowsSoundSettings,
@@ -94,6 +95,7 @@ import {
 import { ConfirmDialog, LcSlider, LcSwitch } from '../../components/ui/primitives';
 import { AboutDeveloperTab, type UpdateCheckStatus } from '../about/AboutDeveloperTab';
 import { AccountSwitcher } from '../auth/AccountSwitcher';
+import { buildSafeDiagnosticsReport } from '../../lib/safeDiagnostics';
 import { MfaSetupCard } from '../auth/MfaSetupCard';
 import { SecurityQuestionCard } from '../auth/SecurityQuestionCard';
 import { SessionsList } from '../auth/SessionsList';
@@ -1419,6 +1421,16 @@ export default function SettingsModal() {
                             }
                           : null
                       }
+                      onSwitchAccount={(acc) => {
+                        close();
+                        window.dispatchEvent(
+                          new CustomEvent('lc:open-switch-account', { detail: { email: acc.email } }),
+                        );
+                      }}
+                      onAddAccount={() => {
+                        close();
+                        window.dispatchEvent(new CustomEvent('lc:open-switch-account', { detail: {} }));
+                      }}
                       onSignedOut={() => close()}
                     />
 
@@ -1428,7 +1440,12 @@ export default function SettingsModal() {
                       onSaved={() => addToast('Password recovery question saved!')}
                     />
 
-                    <ServerConnectionCard />
+                    <ServerConnectionCard
+                      onRequestSwitchServer={() => {
+                        close();
+                        window.dispatchEvent(new CustomEvent('lc:open-switch-server'));
+                      }}
+                    />
 
                     <SessionsList
                       onAccountDeleted={() => close()}
@@ -3026,18 +3043,39 @@ export default function SettingsModal() {
                       onDownloadAndInstall={handleDownloadAndInstallUpdate}
                       onRestartNow={() => void restartAppToUpdate()}
                     />
-                    <div className="flex items-center justify-between p-4 rounded-[10px]" style={{ backgroundColor: 'var(--surface-2)', border: '1px solid var(--border-subtle)' }}>
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-4 rounded-[10px]" style={{ backgroundColor: 'var(--surface-2)', border: '1px solid var(--border-subtle)' }}>
                       <span className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
-                        Current latency estimate: <strong className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{pingMs} ms</strong>
+                        Current latency estimate: <strong className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{pingMs > 0 ? `${pingMs} ms` : 'Measuring…'}</strong>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => void quitApp()}
-                        className="lc-press inline-flex items-center gap-2 px-4 h-9 rounded-[8px] text-[13px] font-medium text-white cursor-pointer"
-                        style={{ backgroundColor: 'var(--status-dnd)' }}
-                      >
-                        <Power size={14} strokeWidth={1.75} /> Quit LiteCord
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          data-testid="copy-safe-diagnostics-btn"
+                          onClick={() => {
+                            const report = buildSafeDiagnosticsReport({
+                              performanceMode: potatoMode ? 'potato' : 'rich',
+                              online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+                              isDesktop: isTauri,
+                            });
+                            void navigator.clipboard.writeText(report).then(
+                              () => addToast('Copied Safe Diagnostics (all URLs/keys/emails stripped)!'),
+                              () => addToast('Could not copy diagnostics report.'),
+                            );
+                          }}
+                          className="lc-press inline-flex items-center gap-1.5 px-3 h-9 rounded-[8px] text-[12.5px] font-medium cursor-pointer hover:bg-[var(--surface-3)]"
+                          style={{ backgroundColor: 'var(--surface-1)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}
+                        >
+                          <Copy size={13} strokeWidth={1.75} /> Copy Safe Diagnostics
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void quitApp()}
+                          className="lc-press inline-flex items-center gap-2 px-4 h-9 rounded-[8px] text-[13px] font-medium text-white cursor-pointer"
+                          style={{ backgroundColor: 'var(--status-dnd)' }}
+                        >
+                          <Power size={14} strokeWidth={1.75} /> Quit LiteCord
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}

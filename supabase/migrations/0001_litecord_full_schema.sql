@@ -1,4 +1,13 @@
 -- ============================================================================
+-- LITECORD v1.5.0 MASTER SCHEMA (100% FREE FOREVER · 100% NON-DESTRUCTIVE)
+-- Sections: [01] Extensions & Schemas   [02] Enums & Core Tables
+--           [03] Composite & FK Indexes [04] Hardened Functions & Triggers
+--           [05] InitPlan RLS Policies  [06] Storage Buckets & Storage RLS
+--           [07] Realtime Publications  [08] Explicit Schema/Table Grants
+-- Safe on BOTH brand-new empty Supabase projects AND existing v1.4.x DBs.
+-- Zero DROP TABLE · Zero TRUNCATE · Zero personal refs/emails/UUIDs.
+-- ============================================================================
+-- ============================================================================
 -- LiteCord v1.4.0 — Complete Reproducible Supabase Schema (Self-Host / BYOB)
 -- ============================================================================
 -- 100% Open-Source · Zero personal user rows · Zero hardcoded UUIDs/emails/secrets
@@ -6460,11 +6469,11 @@ drop policy if exists "whiteboards_select_member" on public.whiteboards;
 create policy "whiteboards_select_member" on public.whiteboards
   for select to authenticated
   using (
-    created_by = auth.uid()
+    created_by = (select auth.uid())
     or (server_id is not null and server_id in (select private.user_server_ids()))
     or exists (
       select 1 from public.channel_members cm
-      where cm.channel_id = whiteboards.channel_id and cm.user_id = auth.uid()
+      where cm.channel_id = whiteboards.channel_id and cm.user_id = (select auth.uid())
     )
   );
 
@@ -6472,12 +6481,12 @@ drop policy if exists "whiteboards_insert_member" on public.whiteboards;
 create policy "whiteboards_insert_member" on public.whiteboards
   for insert to authenticated
   with check (
-    created_by = auth.uid()
+    created_by = (select auth.uid())
     and (
       (server_id is not null and server_id in (select private.user_server_ids()))
       or exists (
         select 1 from public.channel_members cm
-        where cm.channel_id = whiteboards.channel_id and cm.user_id = auth.uid()
+        where cm.channel_id = whiteboards.channel_id and cm.user_id = (select auth.uid())
       )
     )
   );
@@ -6486,25 +6495,25 @@ drop policy if exists "whiteboards_update_member" on public.whiteboards;
 create policy "whiteboards_update_member" on public.whiteboards
   for update to authenticated
   using (
-    created_by = auth.uid()
+    created_by = (select auth.uid())
     or (
       not readonly_mode
       and (
         (server_id is not null and server_id in (select private.user_server_ids()))
         or exists (
           select 1 from public.channel_members cm
-          where cm.channel_id = whiteboards.channel_id and cm.user_id = auth.uid()
+          where cm.channel_id = whiteboards.channel_id and cm.user_id = (select auth.uid())
         )
       )
     )
     or (server_id is not null and private.has_perm(server_id, null, 8192))
   )
   with check (
-    created_by = auth.uid()
+    created_by = (select auth.uid())
     or (server_id is not null and server_id in (select private.user_server_ids()))
     or exists (
       select 1 from public.channel_members cm
-      where cm.channel_id = whiteboards.channel_id and cm.user_id = auth.uid()
+      where cm.channel_id = whiteboards.channel_id and cm.user_id = (select auth.uid())
     )
   );
 
@@ -6512,7 +6521,7 @@ drop policy if exists "whiteboards_delete_owner_or_mod" on public.whiteboards;
 create policy "whiteboards_delete_owner_or_mod" on public.whiteboards
   for delete to authenticated
   using (
-    created_by = auth.uid()
+    created_by = (select auth.uid())
     or (server_id is not null and private.has_perm(server_id, null, 8192))
   );
 
@@ -6536,8 +6545,8 @@ alter table public.saved_messages enable row level security;
 drop policy if exists "saved_messages_owner_all" on public.saved_messages;
 create policy "saved_messages_owner_all" on public.saved_messages
   for all to authenticated
-  using (user_id = auth.uid())
-  with check (user_id = auth.uid());
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
 
 -- 3. Guest Invite Links (strictly scoped temporary browser join invites)
 create table if not exists public.guest_invites (
@@ -6561,7 +6570,7 @@ drop policy if exists "guest_invites_select_member" on public.guest_invites;
 create policy "guest_invites_select_member" on public.guest_invites
   for select to authenticated
   using (
-    created_by = auth.uid()
+    created_by = (select auth.uid())
     or server_id in (select private.user_server_ids())
   );
 
@@ -6569,7 +6578,7 @@ drop policy if exists "guest_invites_insert_perm" on public.guest_invites;
 create policy "guest_invites_insert_perm" on public.guest_invites
   for insert to authenticated
   with check (
-    created_by = auth.uid()
+    created_by = (select auth.uid())
     and server_id in (select private.user_server_ids())
     and (
       private.has_perm(server_id, null, 524288)
@@ -6581,11 +6590,11 @@ drop policy if exists "guest_invites_update_revoke" on public.guest_invites;
 create policy "guest_invites_update_revoke" on public.guest_invites
   for update to authenticated
   using (
-    created_by = auth.uid()
+    created_by = (select auth.uid())
     or private.has_perm(server_id, null, 8192)
   )
   with check (
-    created_by = auth.uid()
+    created_by = (select auth.uid())
     or private.has_perm(server_id, null, 8192)
   );
 
@@ -6593,7 +6602,7 @@ drop policy if exists "guest_invites_delete_owner_or_admin" on public.guest_invi
 create policy "guest_invites_delete_owner_or_admin" on public.guest_invites
   for delete to authenticated
   using (
-    created_by = auth.uid()
+    created_by = (select auth.uid())
     or private.has_perm(server_id, null, 8192)
   );
 
@@ -6623,7 +6632,7 @@ create policy "pomodoro_select_auth" on public.pomodoro_sessions
           (c.server_id is not null and c.server_id in (select private.user_server_ids()))
           or exists (
             select 1 from public.channel_members cm
-            where cm.channel_id = c.id and cm.user_id = auth.uid()
+            where cm.channel_id = c.id and cm.user_id = (select auth.uid())
           )
         )
     )
@@ -6640,7 +6649,7 @@ create policy "pomodoro_upsert_member" on public.pomodoro_sessions
           (c.server_id is not null and c.server_id in (select private.user_server_ids()))
           or exists (
             select 1 from public.channel_members cm
-            where cm.channel_id = c.id and cm.user_id = auth.uid()
+            where cm.channel_id = c.id and cm.user_id = (select auth.uid())
           )
         )
     )
@@ -6653,7 +6662,7 @@ create policy "pomodoro_upsert_member" on public.pomodoro_sessions
           (c.server_id is not null and c.server_id in (select private.user_server_ids()))
           or exists (
             select 1 from public.channel_members cm
-            where cm.channel_id = c.id and cm.user_id = auth.uid()
+            where cm.channel_id = c.id and cm.user_id = (select auth.uid())
           )
         )
     )
@@ -6676,8 +6685,8 @@ alter table public.contact_privacy_prefs enable row level security;
 drop policy if exists "contact_privacy_owner_all" on public.contact_privacy_prefs;
 create policy "contact_privacy_owner_all" on public.contact_privacy_prefs
   for all to authenticated
-  using (user_id = auth.uid())
-  with check (user_id = auth.uid());
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
 
 -- 6. Custom Notification Sounds metadata (strictly owner-only!)
 create table if not exists public.custom_sounds (
@@ -6697,8 +6706,8 @@ alter table public.custom_sounds enable row level security;
 drop policy if exists "custom_sounds_owner_all" on public.custom_sounds;
 create policy "custom_sounds_owner_all" on public.custom_sounds
   for all to authenticated
-  using (user_id = auth.uid())
-  with check (user_id = auth.uid());
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
 
 -- 7. Temporary / Self-Destructing Messages columns + cleanup RPC
 alter table public.channels
@@ -6748,17 +6757,17 @@ on conflict (id) do update
 drop policy if exists "custom_sounds_storage_own_select" on storage.objects;
 create policy "custom_sounds_storage_own_select" on storage.objects
   for select to authenticated
-  using (bucket_id = 'custom-sounds' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'custom-sounds' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
 drop policy if exists "custom_sounds_storage_own_insert" on storage.objects;
 create policy "custom_sounds_storage_own_insert" on storage.objects
   for insert to authenticated
-  with check (bucket_id = 'custom-sounds' and (storage.foldername(name))[1] = auth.uid()::text);
+  with check (bucket_id = 'custom-sounds' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
 drop policy if exists "custom_sounds_storage_own_delete" on storage.objects;
 create policy "custom_sounds_storage_own_delete" on storage.objects
   for delete to authenticated
-  using (bucket_id = 'custom-sounds' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'custom-sounds' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
 -- >>>>>>>>>>>>>>>>>>>> 0020_revoke_anon_purge_ephemeral.sql <<<<<<<<<<<<<<<<<<<<
 -- Tighten execute grant on purge_expired_ephemeral_messages so unauthenticated anon cannot call it.
@@ -6799,31 +6808,31 @@ DROP POLICY IF EXISTS lfg_lobbies_select ON public.lfg_lobbies;
 CREATE POLICY lfg_lobbies_select ON public.lfg_lobbies
   FOR SELECT TO authenticated
   USING (
-    EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = lfg_lobbies.server_id AND sm.user_id = auth.uid())
+    EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = lfg_lobbies.server_id AND sm.user_id = (select auth.uid()))
   );
 
 DROP POLICY IF EXISTS lfg_lobbies_insert ON public.lfg_lobbies;
 CREATE POLICY lfg_lobbies_insert ON public.lfg_lobbies
   FOR INSERT TO authenticated
   WITH CHECK (
-    creator_id = auth.uid()
-    AND EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = lfg_lobbies.server_id AND sm.user_id = auth.uid())
+    creator_id = (select auth.uid())
+    AND EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = lfg_lobbies.server_id AND sm.user_id = (select auth.uid()))
   );
 
 DROP POLICY IF EXISTS lfg_lobbies_update ON public.lfg_lobbies;
 CREATE POLICY lfg_lobbies_update ON public.lfg_lobbies
   FOR UPDATE TO authenticated
   USING (
-    creator_id = auth.uid()
-    OR EXISTS (SELECT 1 FROM public.servers s WHERE s.id = lfg_lobbies.server_id AND s.owner_id = auth.uid())
+    creator_id = (select auth.uid())
+    OR EXISTS (SELECT 1 FROM public.servers s WHERE s.id = lfg_lobbies.server_id AND s.owner_id = (select auth.uid()))
   );
 
 DROP POLICY IF EXISTS lfg_lobbies_delete ON public.lfg_lobbies;
 CREATE POLICY lfg_lobbies_delete ON public.lfg_lobbies
   FOR DELETE TO authenticated
   USING (
-    creator_id = auth.uid()
-    OR EXISTS (SELECT 1 FROM public.servers s WHERE s.id = lfg_lobbies.server_id AND s.owner_id = auth.uid())
+    creator_id = (select auth.uid())
+    OR EXISTS (SELECT 1 FROM public.servers s WHERE s.id = lfg_lobbies.server_id AND s.owner_id = (select auth.uid()))
   );
 
 -- Atomic concurrency-safe Join / Leave Squad RPCs
@@ -6915,19 +6924,19 @@ DROP POLICY IF EXISTS wiki_pages_select ON public.wiki_pages;
 CREATE POLICY wiki_pages_select ON public.wiki_pages
   FOR SELECT TO authenticated
   USING (
-    EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = wiki_pages.server_id AND sm.user_id = auth.uid())
+    EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = wiki_pages.server_id AND sm.user_id = (select auth.uid()))
   );
 
 DROP POLICY IF EXISTS wiki_pages_write ON public.wiki_pages;
 CREATE POLICY wiki_pages_write ON public.wiki_pages
   FOR ALL TO authenticated
   USING (
-    EXISTS (SELECT 1 FROM public.servers s WHERE s.id = wiki_pages.server_id AND s.owner_id = auth.uid())
-    OR author_id = auth.uid()
-    OR EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = wiki_pages.server_id AND sm.user_id = auth.uid())
+    EXISTS (SELECT 1 FROM public.servers s WHERE s.id = wiki_pages.server_id AND s.owner_id = (select auth.uid()))
+    OR author_id = (select auth.uid())
+    OR EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = wiki_pages.server_id AND sm.user_id = (select auth.uid()))
   )
   WITH CHECK (
-    EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = wiki_pages.server_id AND sm.user_id = auth.uid())
+    EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = wiki_pages.server_id AND sm.user_id = (select auth.uid()))
   );
 
 -- 4. Event Attendance & Auto Check-In Role
@@ -6954,23 +6963,23 @@ DROP POLICY IF EXISTS event_attendance_select ON public.event_attendance;
 CREATE POLICY event_attendance_select ON public.event_attendance
   FOR SELECT TO authenticated
   USING (
-    EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = event_attendance.server_id AND sm.user_id = auth.uid())
+    EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = event_attendance.server_id AND sm.user_id = (select auth.uid()))
   );
 
 DROP POLICY IF EXISTS event_attendance_upsert_self ON public.event_attendance;
 CREATE POLICY event_attendance_upsert_self ON public.event_attendance
   FOR INSERT TO authenticated
   WITH CHECK (
-    user_id = auth.uid()
-    AND EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = event_attendance.server_id AND sm.user_id = auth.uid())
+    user_id = (select auth.uid())
+    AND EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = event_attendance.server_id AND sm.user_id = (select auth.uid()))
   );
 
 DROP POLICY IF EXISTS event_attendance_update_self_or_owner ON public.event_attendance;
 CREATE POLICY event_attendance_update_self_or_owner ON public.event_attendance
   FOR UPDATE TO authenticated
   USING (
-    user_id = auth.uid()
-    OR EXISTS (SELECT 1 FROM public.servers s WHERE s.id = event_attendance.server_id AND s.owner_id = auth.uid())
+    user_id = (select auth.uid())
+    OR EXISTS (SELECT 1 FROM public.servers s WHERE s.id = event_attendance.server_id AND s.owner_id = (select auth.uid()))
   );
 
 -- 5. Server Backups (owner/admin only)
@@ -6989,11 +6998,11 @@ DROP POLICY IF EXISTS server_backups_owner_all ON public.server_backups;
 CREATE POLICY server_backups_owner_all ON public.server_backups
   FOR ALL TO authenticated
   USING (
-    EXISTS (SELECT 1 FROM public.servers s WHERE s.id = server_backups.server_id AND s.owner_id = auth.uid())
+    EXISTS (SELECT 1 FROM public.servers s WHERE s.id = server_backups.server_id AND s.owner_id = (select auth.uid()))
   )
   WITH CHECK (
-    created_by = auth.uid()
-    AND EXISTS (SELECT 1 FROM public.servers s WHERE s.id = server_backups.server_id AND s.owner_id = auth.uid())
+    created_by = (select auth.uid())
+    AND EXISTS (SELECT 1 FROM public.servers s WHERE s.id = server_backups.server_id AND s.owner_id = (select auth.uid()))
   );
 
 -- 6. Realtime publication (idempotent)
@@ -7069,18 +7078,18 @@ ALTER TABLE public.cosmetic_gifts ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS cosmetic_gifts_select ON public.cosmetic_gifts;
 CREATE POLICY cosmetic_gifts_select ON public.cosmetic_gifts
   FOR SELECT TO authenticated
-  USING (sender_id = auth.uid() OR recipient_id = auth.uid());
+  USING (sender_id = (select auth.uid()) OR recipient_id = (select auth.uid()));
 
 DROP POLICY IF EXISTS cosmetic_gifts_insert ON public.cosmetic_gifts;
 CREATE POLICY cosmetic_gifts_insert ON public.cosmetic_gifts
   FOR INSERT TO authenticated
-  WITH CHECK (sender_id = auth.uid() AND recipient_id <> auth.uid());
+  WITH CHECK (sender_id = (select auth.uid()) AND recipient_id <> (select auth.uid()));
 
 DROP POLICY IF EXISTS cosmetic_gifts_update ON public.cosmetic_gifts;
 CREATE POLICY cosmetic_gifts_update ON public.cosmetic_gifts
   FOR UPDATE TO authenticated
-  USING (recipient_id = auth.uid())
-  WITH CHECK (recipient_id = auth.uid());
+  USING (recipient_id = (select auth.uid()))
+  WITH CHECK (recipient_id = (select auth.uid()));
 
 DO $$
 BEGIN
@@ -7250,3 +7259,313 @@ end;
 $$;
 revoke execute on function public.redeem_invite(text) from public, anon;
 grant execute on function public.redeem_invite(text) to authenticated;
+
+-- ============================================================================
+-- LITECORD v1.5.0 PLATINUM GOLD MASTER UPGRADE
+-- [01] Extensions & Schemas · [02] Badges, Roles & Early Tester Columns
+-- [03] Covering FK & Hot-Path Indexes (zero duplicates)
+-- [04] Hardened Functions (SET search_path = '') & Auto-Badge Triggers
+-- [05] Consolidated InitPlan-Optimized RLS Policies (1 per table/action)
+-- [06] Soundboard 5 MB Bucket Sync · [07] Realtime · [08] Explicit Grants
+-- ============================================================================
+
+-- [01] Ensure private schema & secure grants
+CREATE SCHEMA IF NOT EXISTS private;
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+
+-- [02] Non-destructive column upgrades for Early Tester & Role metadata
+ALTER TABLE public.servers
+  ADD COLUMN IF NOT EXISTS auto_early_tester_enabled boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS auto_early_tester_limit integer NOT NULL DEFAULT 10;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'servers_auto_early_tester_limit_check'
+  ) THEN
+    ALTER TABLE public.servers
+      ADD CONSTRAINT servers_auto_early_tester_limit_check
+      CHECK (auto_early_tester_limit >= 0 AND auto_early_tester_limit <= 10000);
+  END IF;
+END $$;
+
+ALTER TABLE public.roles
+  ADD COLUMN IF NOT EXISTS icon_name text,
+  ADD COLUMN IF NOT EXISTS is_hoisted boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS public.badges (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  server_id uuid REFERENCES public.servers(id) ON DELETE CASCADE,
+  slug text NOT NULL,
+  name text NOT NULL CHECK (char_length(trim(name)) BETWEEN 1 AND 32),
+  description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 160),
+  icon_name text NOT NULL DEFAULT 'award',
+  color_hex text NOT NULL DEFAULT '#3B82F6',
+  gradient_to text,
+  is_builtin boolean NOT NULL DEFAULT false,
+  created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.member_badges (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  badge_id uuid NOT NULL REFERENCES public.badges(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  server_id uuid REFERENCES public.servers(id) ON DELETE CASCADE,
+  granted_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  granted_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Seed 12 curated clean-room built-in SVG badges (idempotent)
+INSERT INTO public.badges (server_id, slug, name, description, icon_name, color_hex, gradient_to, is_builtin)
+VALUES
+  (NULL, 'developer', 'Developer', 'Instance or server creator building on LiteCord.', 'code-2', '#3B82F6', '#6366F1', true),
+  (NULL, 'early-tester', 'Early Tester', 'Joined among the first wave of testers on this server.', 'flask-conical', '#10B981', '#06B6D4', true),
+  (NULL, 'founder', 'Founder', 'Founding member who helped establish this community.', 'crown', '#F59E0B', '#EF4444', true),
+  (NULL, 'moderator', 'Moderator', 'Trusted guardian keeping chats safe and friendly.', 'shield-check', '#0EA5E9', '#3B82F6', true),
+  (NULL, 'squad-captain', 'Squad Captain', 'Leads voice lobbies, raids, and team sessions.', 'swords', '#EF4444', '#F97316', true),
+  (NULL, 'vip', 'VIP', 'Recognized standout member of the community.', 'sparkles', '#A855F7', '#EC4899', true),
+  (NULL, 'bug-hunter', 'Bug Hunter', 'Spotted and reported bugs to keep LiteCord rock-solid.', 'bug', '#22C55E', '#10B981', true),
+  (NULL, 'streamer', 'Streamer', 'Regularly shares live gameplay and screen streams.', 'radio', '#EC4899', '#8B5CF6', true),
+  (NULL, 'og-member', 'OG Member', 'Been around since the very beginning.', 'flame', '#F97316', '#EAB308', true),
+  (NULL, 'creator', 'Creator', 'Contributes art, templates, sounds, or guides.', 'palette', '#14B8A6', '#3B82F6', true),
+  (NULL, 'night-owl', 'Night Owl', 'Always active during late-night voice hangouts.', 'moon-star', '#6366F1', '#8B5CF6', true),
+  (NULL, 'supporter', 'Supporter', 'Champions free, open-source community communication.', 'heart', '#F43F5E', '#EC4899', true)
+ON CONFLICT DO NOTHING;
+
+-- [03] Drop duplicate index & add all covering FK / hot-path indexes
+DROP INDEX IF EXISTS public.profiles_friend_code_idx;
+
+CREATE INDEX IF NOT EXISTS contact_privacy_prefs_target_user_idx ON public.contact_privacy_prefs (target_user_id);
+CREATE INDEX IF NOT EXISTS cosmetic_gifts_sender_idx ON public.cosmetic_gifts (sender_id);
+CREATE INDEX IF NOT EXISTS event_attendance_server_idx ON public.event_attendance (server_id);
+CREATE INDEX IF NOT EXISTS event_attendance_user_idx ON public.event_attendance (user_id);
+CREATE INDEX IF NOT EXISTS guest_invites_channel_idx ON public.guest_invites (channel_id) WHERE channel_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS guest_invites_created_by_idx ON public.guest_invites (created_by) WHERE created_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS lfg_lobbies_creator_idx ON public.lfg_lobbies (creator_id);
+CREATE INDEX IF NOT EXISTS lfg_lobbies_server_idx ON public.lfg_lobbies (server_id);
+CREATE INDEX IF NOT EXISTS lfg_lobbies_voice_channel_idx ON public.lfg_lobbies (voice_channel_id) WHERE voice_channel_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS pomodoro_sessions_started_by_idx ON public.pomodoro_sessions (started_by) WHERE started_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS saved_messages_channel_idx ON public.saved_messages (channel_id) WHERE channel_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS saved_messages_message_idx ON public.saved_messages (message_id) WHERE message_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS scheduled_events_auto_checkin_role_idx ON public.scheduled_events (auto_checkin_role_id) WHERE auto_checkin_role_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS scheduled_messages_channel_idx ON public.scheduled_messages (channel_id);
+CREATE INDEX IF NOT EXISTS server_automations_created_by_idx ON public.server_automations (created_by) WHERE created_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS server_backups_created_by_idx ON public.server_backups (created_by) WHERE created_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS servers_afk_channel_idx ON public.servers (afk_channel_id) WHERE afk_channel_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS servers_system_channel_idx ON public.servers (system_channel_id) WHERE system_channel_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS whiteboards_created_by_idx ON public.whiteboards (created_by) WHERE created_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS whiteboards_server_idx ON public.whiteboards (server_id) WHERE server_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS whiteboards_updated_by_idx ON public.whiteboards (updated_by) WHERE updated_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS wiki_pages_author_idx ON public.wiki_pages (author_id) WHERE author_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS wiki_pages_last_edited_by_idx ON public.wiki_pages (last_edited_by) WHERE last_edited_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS wiki_pages_parent_idx ON public.wiki_pages (parent_id) WHERE parent_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS wiki_pages_server_idx ON public.wiki_pages (server_id);
+CREATE INDEX IF NOT EXISTS server_invites_code_lower_idx ON public.server_invites (lower(code));
+
+CREATE UNIQUE INDEX IF NOT EXISTS badges_scope_slug_uidx
+  ON public.badges (coalesce(server_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(slug));
+CREATE INDEX IF NOT EXISTS badges_server_idx ON public.badges (server_id);
+CREATE INDEX IF NOT EXISTS badges_created_by_idx ON public.badges (created_by) WHERE created_by IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS member_badges_unique_uidx
+  ON public.member_badges (badge_id, user_id, coalesce(server_id, '00000000-0000-0000-0000-000000000000'::uuid));
+CREATE INDEX IF NOT EXISTS member_badges_user_server_idx ON public.member_badges (user_id, server_id);
+CREATE INDEX IF NOT EXISTS member_badges_badge_idx ON public.member_badges (badge_id);
+CREATE INDEX IF NOT EXISTS member_badges_server_idx ON public.member_badges (server_id) WHERE server_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS member_badges_granted_by_idx ON public.member_badges (granted_by) WHERE granted_by IS NOT NULL;
+
+-- [04] Hardened SECURITY DEFINER Triggers & Least-Privilege RPC Grants
+DO $$
+BEGIN
+  IF to_regprocedure('public.set_security_question(text,text)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION public.set_security_question(text, text) FROM PUBLIC, anon;
+    GRANT EXECUTE ON FUNCTION public.set_security_question(text, text) TO authenticated;
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.grant_developer_badge_on_server_create()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_badge_id uuid;
+BEGIN
+  SELECT b.id INTO v_badge_id
+  FROM public.badges b
+  WHERE b.server_id IS NULL AND lower(b.slug) = 'developer'
+  LIMIT 1;
+  IF v_badge_id IS NOT NULL AND NEW.owner_id IS NOT NULL THEN
+    INSERT INTO public.member_badges (badge_id, user_id, server_id, granted_by)
+    VALUES (v_badge_id, NEW.owner_id, NEW.id, NEW.owner_id)
+    ON CONFLICT DO NOTHING;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.grant_early_tester_badge_on_join()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_enabled boolean;
+  v_limit integer;
+  v_count integer;
+  v_badge_id uuid;
+BEGIN
+  SELECT s.auto_early_tester_enabled, s.auto_early_tester_limit
+    INTO v_enabled, v_limit
+  FROM public.servers s
+  WHERE s.id = NEW.server_id;
+  IF COALESCE(v_enabled, false) AND COALESCE(v_limit, 0) > 0 THEN
+    SELECT count(*) INTO v_count
+    FROM public.server_members sm
+    WHERE sm.server_id = NEW.server_id;
+    IF v_count <= v_limit THEN
+      SELECT b.id INTO v_badge_id
+      FROM public.badges b
+      WHERE b.server_id IS NULL AND lower(b.slug) = 'early-tester'
+      LIMIT 1;
+      IF v_badge_id IS NOT NULL THEN
+        INSERT INTO public.member_badges (badge_id, user_id, server_id, granted_by)
+        VALUES (v_badge_id, NEW.user_id, NEW.server_id, NULL)
+        ON CONFLICT DO NOTHING;
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_servers_grant_developer_badge ON public.servers;
+CREATE TRIGGER trg_servers_grant_developer_badge
+  AFTER INSERT ON public.servers
+  FOR EACH ROW
+  EXECUTE FUNCTION private.grant_developer_badge_on_server_create();
+
+DROP TRIGGER IF EXISTS trg_server_members_grant_early_tester_badge ON public.server_members;
+CREATE TRIGGER trg_server_members_grant_early_tester_badge
+  AFTER INSERT ON public.server_members
+  FOR EACH ROW
+  EXECUTE FUNCTION private.grant_early_tester_badge_on_join();
+
+-- [05] Explicit Deny-All Internal Policies & Consolidated InitPlan RLS
+DO $$
+BEGIN
+  IF to_regclass('private.webhook_rate_buckets') IS NOT NULL THEN
+    ALTER TABLE private.webhook_rate_buckets ENABLE ROW LEVEL SECURITY;
+    DROP POLICY IF EXISTS webhook_rate_buckets_deny_client ON private.webhook_rate_buckets;
+    CREATE POLICY webhook_rate_buckets_deny_client ON private.webhook_rate_buckets
+      FOR ALL TO anon, authenticated USING (false) WITH CHECK (false);
+  END IF;
+  IF to_regclass('public.user_security_questions') IS NOT NULL THEN
+    ALTER TABLE public.user_security_questions ENABLE ROW LEVEL SECURITY;
+    DROP POLICY IF EXISTS user_security_questions_deny_client ON public.user_security_questions;
+    CREATE POLICY user_security_questions_deny_client ON public.user_security_questions
+      FOR ALL TO anon, authenticated USING (false) WITH CHECK (false);
+  END IF;
+END $$;
+
+DROP POLICY IF EXISTS pomodoro_select_auth ON public.pomodoro_sessions;
+DROP POLICY IF EXISTS pomodoro_upsert_member ON public.pomodoro_sessions;
+DROP POLICY IF EXISTS pomodoro_insert_member ON public.pomodoro_sessions;
+DROP POLICY IF EXISTS pomodoro_update_member ON public.pomodoro_sessions;
+DROP POLICY IF EXISTS pomodoro_delete_member ON public.pomodoro_sessions;
+CREATE POLICY pomodoro_select_auth ON public.pomodoro_sessions
+  FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.channels c WHERE c.id = pomodoro_sessions.channel_id AND ((c.server_id IS NOT NULL AND c.server_id IN (SELECT private.user_server_ids())) OR EXISTS (SELECT 1 FROM public.channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = (select auth.uid())))));
+CREATE POLICY pomodoro_insert_member ON public.pomodoro_sessions
+  FOR INSERT TO authenticated
+  WITH CHECK (EXISTS (SELECT 1 FROM public.channels c WHERE c.id = pomodoro_sessions.channel_id AND ((c.server_id IS NOT NULL AND c.server_id IN (SELECT private.user_server_ids())) OR EXISTS (SELECT 1 FROM public.channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = (select auth.uid())))));
+CREATE POLICY pomodoro_update_member ON public.pomodoro_sessions
+  FOR UPDATE TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.channels c WHERE c.id = pomodoro_sessions.channel_id AND ((c.server_id IS NOT NULL AND c.server_id IN (SELECT private.user_server_ids())) OR EXISTS (SELECT 1 FROM public.channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = (select auth.uid())))))
+  WITH CHECK (EXISTS (SELECT 1 FROM public.channels c WHERE c.id = pomodoro_sessions.channel_id AND ((c.server_id IS NOT NULL AND c.server_id IN (SELECT private.user_server_ids())) OR EXISTS (SELECT 1 FROM public.channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = (select auth.uid())))));
+CREATE POLICY pomodoro_delete_member ON public.pomodoro_sessions
+  FOR DELETE TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.channels c WHERE c.id = pomodoro_sessions.channel_id AND ((c.server_id IS NOT NULL AND c.server_id IN (SELECT private.user_server_ids())) OR EXISTS (SELECT 1 FROM public.channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = (select auth.uid())))));
+
+DROP POLICY IF EXISTS wiki_pages_select ON public.wiki_pages;
+DROP POLICY IF EXISTS wiki_pages_write ON public.wiki_pages;
+DROP POLICY IF EXISTS wiki_pages_insert ON public.wiki_pages;
+DROP POLICY IF EXISTS wiki_pages_update ON public.wiki_pages;
+DROP POLICY IF EXISTS wiki_pages_delete ON public.wiki_pages;
+CREATE POLICY wiki_pages_select ON public.wiki_pages
+  FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = wiki_pages.server_id AND sm.user_id = (select auth.uid())));
+CREATE POLICY wiki_pages_insert ON public.wiki_pages
+  FOR INSERT TO authenticated
+  WITH CHECK (EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = wiki_pages.server_id AND sm.user_id = (select auth.uid())));
+CREATE POLICY wiki_pages_update ON public.wiki_pages
+  FOR UPDATE TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.servers s WHERE s.id = wiki_pages.server_id AND s.owner_id = (select auth.uid())) OR author_id = (select auth.uid()) OR EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = wiki_pages.server_id AND sm.user_id = (select auth.uid())))
+  WITH CHECK (EXISTS (SELECT 1 FROM public.server_members sm WHERE sm.server_id = wiki_pages.server_id AND sm.user_id = (select auth.uid())));
+CREATE POLICY wiki_pages_delete ON public.wiki_pages
+  FOR DELETE TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.servers s WHERE s.id = wiki_pages.server_id AND s.owner_id = (select auth.uid())) OR author_id = (select auth.uid()) OR private.has_perm(server_id, NULL::uuid, 8192::bigint));
+
+ALTER TABLE public.badges ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.member_badges ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS badges_select_auth ON public.badges;
+DROP POLICY IF EXISTS badges_insert_admin ON public.badges;
+DROP POLICY IF EXISTS badges_update_admin ON public.badges;
+DROP POLICY IF EXISTS badges_delete_admin ON public.badges;
+CREATE POLICY badges_select_auth ON public.badges
+  FOR SELECT TO authenticated
+  USING (is_builtin = true OR server_id IS NULL OR server_id IN (SELECT private.user_server_ids()));
+CREATE POLICY badges_insert_admin ON public.badges
+  FOR INSERT TO authenticated
+  WITH CHECK (is_builtin = false AND server_id IS NOT NULL AND (EXISTS (SELECT 1 FROM public.servers s WHERE s.id = badges.server_id AND s.owner_id = (select auth.uid())) OR private.has_perm(server_id, NULL::uuid, 8192::bigint)));
+CREATE POLICY badges_update_admin ON public.badges
+  FOR UPDATE TO authenticated
+  USING (is_builtin = false AND server_id IS NOT NULL AND (EXISTS (SELECT 1 FROM public.servers s WHERE s.id = badges.server_id AND s.owner_id = (select auth.uid())) OR private.has_perm(server_id, NULL::uuid, 8192::bigint)))
+  WITH CHECK (is_builtin = false AND server_id IS NOT NULL AND (EXISTS (SELECT 1 FROM public.servers s WHERE s.id = badges.server_id AND s.owner_id = (select auth.uid())) OR private.has_perm(server_id, NULL::uuid, 8192::bigint)));
+CREATE POLICY badges_delete_admin ON public.badges
+  FOR DELETE TO authenticated
+  USING (is_builtin = false AND server_id IS NOT NULL AND (EXISTS (SELECT 1 FROM public.servers s WHERE s.id = badges.server_id AND s.owner_id = (select auth.uid())) OR private.has_perm(server_id, NULL::uuid, 8192::bigint)));
+
+DROP POLICY IF EXISTS member_badges_select_auth ON public.member_badges;
+DROP POLICY IF EXISTS member_badges_insert_admin ON public.member_badges;
+DROP POLICY IF EXISTS member_badges_delete_admin ON public.member_badges;
+CREATE POLICY member_badges_select_auth ON public.member_badges
+  FOR SELECT TO authenticated
+  USING (user_id = (select auth.uid()) OR server_id IS NULL OR server_id IN (SELECT private.user_server_ids()));
+CREATE POLICY member_badges_insert_admin ON public.member_badges
+  FOR INSERT TO authenticated
+  WITH CHECK (server_id IS NOT NULL AND (EXISTS (SELECT 1 FROM public.servers s WHERE s.id = member_badges.server_id AND s.owner_id = (select auth.uid())) OR private.has_perm(server_id, NULL::uuid, 8192::bigint)));
+CREATE POLICY member_badges_delete_admin ON public.member_badges
+  FOR DELETE TO authenticated
+  USING (server_id IS NOT NULL AND (EXISTS (SELECT 1 FROM public.servers s WHERE s.id = member_badges.server_id AND s.owner_id = (select auth.uid())) OR private.has_perm(server_id, NULL::uuid, 8192::bigint)));
+
+-- [06] Storage Bucket Policy Guarantee (soundboard 5 MB MP3/WAV/M4A/AAC/FLAC/WebM/OGG)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'soundboard', 'soundboard', true, 5242880,
+  ARRAY['audio/mpeg','audio/mp3','audio/wav','audio/x-wav','audio/mp4','audio/x-m4a','audio/aac','audio/flac','audio/webm','audio/ogg']
+)
+ON CONFLICT (id) DO UPDATE SET
+  file_size_limit = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+-- [07] Realtime Publications
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'badges') THEN
+      ALTER PUBLICATION supabase_realtime ADD TABLE public.badges;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'member_badges') THEN
+      ALTER PUBLICATION supabase_realtime ADD TABLE public.member_badges;
+    END IF;
+  END IF;
+END $$;
+
+-- [08] Explicit Schema & Table Grants (prevents 42501 on fresh self-hosted projects)
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.badges TO authenticated;
+GRANT SELECT, INSERT, DELETE ON public.member_badges TO authenticated;

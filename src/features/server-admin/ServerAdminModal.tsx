@@ -120,11 +120,15 @@ const XpSettingsPanel = lazy(() => import('../xp/XpSettingsPanel'));
 const IntegrationsPanel = lazy(() => import('../bots/IntegrationsPanel'));
 const CustomEmojisPanel = lazy(() => import('./CustomEmojisPanel'));
 const AutomationsPanel = lazy(() => import('./AutomationsPanel'));
+const BadgeStudioPanel = lazy(() =>
+  import('./BadgeStudioPanel').then((m) => ({ default: m.BadgeStudioPanel })),
+);
 
 type AdminTab =
   | 'overview'
   | 'channels'
   | 'roles'
+  | 'badges'
   | 'emojis'
   | 'automations'
   | 'members'
@@ -1018,6 +1022,7 @@ export default function ServerAdminModal({ onClose }: { onClose: () => void }) {
         { id: 'overview', label: 'Overview', icon: Server },
         { id: 'channels', label: 'Channels', icon: Hash },
         { id: 'roles', label: 'Roles', icon: Shield },
+        { id: 'badges', label: 'Badges', icon: Sparkles },
         { id: 'emojis', label: 'Emojis & Stickers', icon: Smile },
         { id: 'invites', label: 'Invites', icon: Link2 },
         { id: 'templates', label: 'Templates', icon: LayoutTemplate },
@@ -1784,6 +1789,28 @@ export default function ServerAdminModal({ onClose }: { onClose: () => void }) {
                     void refreshWorkspace();
                   }}
                 />
+              )}
+
+              {/* DYNAMIC BADGE STUDIO (Phase 4) */}
+              {tab === 'badges' && currentServer && (
+                <Suspense fallback={<div className="py-8 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>Loading Badge Studio…</div>}>
+                  <BadgeStudioPanel
+                    serverId={currentServer.id}
+                    members={members.map((m) => ({
+                      id: m.user_id,
+                      username: m.username,
+                      friendCode: '',
+                      displayName: m.display_name || m.username,
+                      initials: (m.display_name || m.username || '?').slice(0, 2).toUpperCase(),
+                      avatarColor: '#4F7DF3',
+                      avatarUrl: m.avatar_url ?? null,
+                      bannerColor: '#1E2028',
+                      bio: '',
+                      status: 'online',
+                    }))}
+                    onNotify={(msg) => addToast(msg)}
+                  />
+                </Suspense>
               )}
 
               {/* ROLES (Pointer DnD + Atomic reorder_server_roles + Full 25-bit Matrix + Owner Supremacy) */}

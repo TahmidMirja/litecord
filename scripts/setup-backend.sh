@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LiteCord v1.4.2 — 1-Command Backend Deploy Script (macOS / Linux)
+# LiteCord v1.5.0 — 1-Command Backend Deploy Script (macOS / Linux)
 # Deploys schema, Storage buckets, RLS policies, LiveKit secrets, and all Edge Functions
 # to YOUR own free Supabase project, then prints a ready-to-paste 1-Click Invite Code.
 set -euo pipefail

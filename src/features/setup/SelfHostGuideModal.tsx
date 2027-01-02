@@ -20,7 +20,7 @@ import { openSafeUrl } from '../../lib/tauri';
 
 const FULL_GUIDE_URL = 'https://github.com/TahmidMirja/litecord/blob/main/SELF_HOST_GUIDE.md';
 const SETUP_VIDEO_URL =
-  'https://github.com/TahmidMirja/litecord/releases/download/v1.4.2/LiteCord-v1.4.1-Setup-Walkthrough.mp4';
+  'https://github.com/TahmidMirja/litecord/releases/download/v1.5.0/LiteCord-v1.4.1-Setup-Walkthrough.mp4';
 
 type GuideTab = 'admin' | 'friend' | 'lan' | 'troubleshoot';
 
@@ -283,7 +283,7 @@ export function SelfHostGuideModal({ onClose }: { onClose: () => void }) {
                   <span>Join Your Squad in 30 Seconds — Zero Coding</span>
                 </div>
                 <ol className="text-[12px] leading-relaxed pl-5 list-decimal space-y-2" style={{ color: '#C2C9D6' }}>
-                  <li>Download &amp; install <strong>LiteCord_1.4.2_x64-setup.exe</strong> from GitHub Releases. (If Windows SmartScreen appears, click <em>More info → Run anyway</em>.)</li>
+                  <li>Download &amp; install <strong>LiteCord_1.5.0_x64-setup.exe</strong> from GitHub Releases. (If Windows SmartScreen appears, click <em>More info → Run anyway</em>.)</li>
                   <li>Stay on the <strong>Friend Invite Code</strong> tab and paste your admin’s <code className="mono-font text-[11px]">litecord-cfg:...</code> code.</li>
                   <li>If the code starts with <code className="mono-font text-[11px]">litecord-locked:...</code>, an extra <strong>Passphrase</strong> box automatically appears — type the passphrase to unlock (AES-GCM-256).</li>
                   <li>Click <strong>Connect to Server</strong> → Sign Up / Log In → join your friend’s server invite code and start chatting &amp; calling!</li>

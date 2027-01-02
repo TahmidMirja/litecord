@@ -1,4 +1,4 @@
-﻿# LiteCord v1.4.2 — 1-Command Backend Deploy Script (Windows PowerShell)
+﻿# LiteCord v1.5.0 — 1-Command Backend Deploy Script (Windows PowerShell)
 # Deploys the complete LiteCord database schema, Storage buckets, RLS policies,
 # LiveKit Edge Function secrets, and all 3 Edge Functions to YOUR own free Supabase project.
 # Prints a ready-to-paste 1-Click Friend Server Invite Code (`litecord-cfg:...`) at the end!

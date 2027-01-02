@@ -953,12 +953,43 @@ export async function togglePollVoteRemote(
   return !error;
 }
 
+import { getEffectiveServerConfig } from './serverConfig';
+import {
+  persistChannelReadLocal,
+  type ReadStateMap,
+} from './readStates';
+
+export async function fetchReadStatesRemote(): Promise<ReadStateMap> {
+  const sb = getSupabase();
+  const uid = await getActiveAuthUserId();
+  if (!sb || !uid) return {};
+  const { data, error } = await sb
+    .from('read_states')
+    .select('channel_id,last_read_message_id,last_read_at')
+    .eq('user_id', uid);
+  if (error || !data) return {};
+  const out: ReadStateMap = {};
+  for (const row of data as { channel_id?: string; last_read_message_id?: string | null; last_read_at?: string | null }[]) {
+    if (!row.channel_id) continue;
+    const ts = row.last_read_at ? Date.parse(row.last_read_at) : 0;
+    out[row.channel_id] = {
+      lastReadMessageId: row.last_read_message_id ?? null,
+      lastReadAt: Number.isFinite(ts) ? ts : 0,
+    };
+  }
+  return out;
+}
+
 export async function markChannelReadRemote(
   channelId: string,
   lastReadMessageId?: string | null,
 ): Promise<boolean> {
   const sb = getSupabase();
   const uid = await getActiveAuthUserId();
+  const serverUrl = getEffectiveServerConfig()?.supabaseUrl ?? null;
+  if (uid && channelId) {
+    persistChannelReadLocal(serverUrl, uid, channelId, lastReadMessageId ?? null, Date.now());
+  }
   if (!sb || !uid || !isUuid(channelId)) return false;
   const { error } = await sb.rpc('mark_channel_read', {
     p_channel_id: channelId,

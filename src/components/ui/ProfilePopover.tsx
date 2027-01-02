@@ -45,6 +45,13 @@ import type { AvatarFrame } from '../../config/brand';
 import { getSupabase } from '../../lib/supabase';
 import { normalizeBioText } from '../../lib/bio';
 import { saveContactPrivacyPref, type ContactPrivacyPref } from '../../lib/privacy';
+import {
+  fetchServerBadges,
+  fetchServerMemberBadges,
+  resolveMemberBadges,
+  type BadgeItem,
+} from '../../lib/badges';
+import { BadgePill } from './BadgePill';
 import { createDmOrGroupRemote, isUuid, sendFriendRequestRemote } from '../../lib/supabaseData';
 import { useAppStore } from '../../stores/useAppStore';
 import { useVoiceStore } from '../../stores/useVoiceStore';
@@ -226,6 +233,27 @@ export function ProfilePopover() {
   const [selfNameplate, setSelfNameplate] = useState<NameplateAssetKey | null>(() => readSelfNameplate());
   const [supplement, setSupplement] = useState<ProfileSupplement>(EMPTY_SUPPLEMENT);
   const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
+  const [liveMemberBadges, setLiveMemberBadges] = useState<BadgeItem[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!userId || viewMode !== 'servers' || !isUuid(activeServerId) || !isUuid(userId)) {
+      setLiveMemberBadges([]);
+      return;
+    }
+    void Promise.all([
+      fetchServerBadges(activeServerId),
+      fetchServerMemberBadges(activeServerId),
+    ]).then(([allBadges, assignments]) => {
+      if (cancelled) return;
+      setLiveMemberBadges(resolveMemberBadges(userId, allBadges, assignments));
+    }).catch(() => {
+      if (!cancelled) setLiveMemberBadges([]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, viewMode, activeServerId]);
   const [privacyPref, setPrivacyPref] = useState<ContactPrivacyPref>({
     allowCalls: true,
     muted: false,
@@ -871,6 +899,9 @@ export function ProfilePopover() {
                 </button>
 
                 <div className="flex flex-wrap items-center justify-end gap-1.5 pb-0.5">
+                  {liveMemberBadges.map((b) => (
+                    <BadgePill key={b.id} badge={b} compact />
+                  ))}
                   {badges.map((b) => (
                     <BadgeIcon
                       key={b.key}

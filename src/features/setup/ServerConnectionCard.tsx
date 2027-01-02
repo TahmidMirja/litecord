@@ -1,8 +1,20 @@
-// Admin "Copy 1-Click Friend Invite Code" (plain OR AES-GCM-256 password-locked)
-// & "Saved Servers Quick-Switcher" / "Switch / Disconnect Server" controls.
-// Used inside Settings -> My Account and compactly on the Login screen footer.
+// Admin "Copy 1-Click Friend Invite Code" (plain OR AES-GCM-256 passphrase-locked)
+// & non-destructive "Switch Server" vs explicit destructive "Disconnect Server" controls
+// + Saved Servers Quick-Switcher.
+// Global button order: Cancel / Remove / Disconnect LEFT · Copy / Switch / Connect RIGHT.
 import { useState } from 'react';
-import { Check, Copy, Lock, LogOut, Server, Trash2 } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  LogOut,
+  Server,
+  Trash2,
+} from 'lucide-react';
 import {
   clearServerConfig,
   encodeLockedServerInviteCode,
@@ -17,17 +29,45 @@ import {
 } from '../../lib/serverConfig';
 import { resetSupabaseClient, signOutUser } from '../../lib/supabase';
 import { ConfirmDialog, LcSwitch } from '../../components/ui/primitives';
+import { SmoothInput } from '../../components/ui/SmoothCaret';
 import { useAppStore } from '../../stores/useAppStore';
 
-export function ServerConnectionCard({ compact = false }: { compact?: boolean }) {
+function generateStrongPassphrase(): string {
+  const words = [
+    'Cedar', 'Nova', 'Orbit', 'Pulse', 'Drift', 'Amber', 'Ridge', 'Frost',
+    'Spark', 'Cloud', 'Pine', 'Echo', 'Bolt', 'Wave', 'Mint', 'Atlas',
+  ];
+  const buf = new Uint32Array(4);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(buf);
+  } else {
+    for (let i = 0; i < 4; i++) buf[i] = Math.floor(Math.random() * 100000);
+  }
+  const w1 = words[buf[0] % words.length];
+  const w2 = words[buf[1] % words.length];
+  const num = (buf[2] % 900) + 100;
+  return `${w1}-${w2}-${num}`;
+}
+
+export interface ServerConnectionCardProps {
+  compact?: boolean;
+  onRequestSwitchServer?: () => void;
+}
+
+export function ServerConnectionCard({
+  compact = false,
+  onRequestSwitchServer,
+}: ServerConnectionCardProps) {
   const addToast = useAppStore((s) => s.addToast);
   const cfg = getEffectiveServerConfig();
   const source = getServerConfigSource();
-  const [copied, setCopied] = useState(false);
+  const [copiedPlain, setCopiedPlain] = useState(false);
+  const [copiedLocked, setCopiedLocked] = useState(false);
   const [protectWithPass, setProtectWithPass] = useState(false);
   const [passphrase, setPassphrase] = useState('');
+  const [showPassphrase, setShowPassphrase] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [disconnectConfirmOpen, setDisconnectConfirmOpen] = useState(false);
   const [savedServers, setSavedServers] = useState<SavedServerEntry[]>(() => listSavedServers());
 
   if (!cfg) return null;
@@ -37,31 +77,50 @@ export function ServerConnectionCard({ compact = false }: { compact?: boolean })
     host = new URL(cfg.supabaseUrl).hostname;
   } catch {}
 
-  const handleCopyInvite = async () => {
+  const plainCode = encodeServerInviteCode(cfg);
+
+  const handleCopyPlain = async () => {
     setBusy(true);
     try {
-      let code: string;
-      if (protectWithPass) {
-        if (passphrase.trim().length < 4) {
-          addToast('Enter a passphrase (at least 4 characters) first.');
-          setBusy(false);
-          return;
-        }
-        code = await encodeLockedServerInviteCode(cfg, passphrase);
-        await navigator.clipboard.writeText(code);
-        addToast('Copied Password-Locked Server Code (AES-GCM-256)!');
-      } else {
-        code = encodeServerInviteCode(cfg);
-        await navigator.clipboard.writeText(code);
-        addToast('Copied 1-Click Friend Invite Code (URL + Publishable Key only)!');
-      }
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
+      await navigator.clipboard.writeText(plainCode);
+      setCopiedPlain(true);
+      addToast('Copied 1-Click Friend Invite Code (URL + Publishable Key only)!');
+      window.setTimeout(() => setCopiedPlain(false), 2200);
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Could not copy invite code.');
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleCopyLocked = async () => {
+    const cleanPass = passphrase.trim();
+    if (cleanPass.length < 6) {
+      addToast('Enter a passphrase (at least 6 characters) first.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const code = await encodeLockedServerInviteCode(cfg, cleanPass);
+      await navigator.clipboard.writeText(code);
+      setCopiedLocked(true);
+      addToast('Generated & copied AES-GCM-256 locked server code!');
+      window.setTimeout(() => setCopiedLocked(false), 2200);
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not encrypt invite code.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const triggerSwitchServer = () => {
+    if (onRequestSwitchServer) {
+      onRequestSwitchServer();
+      return;
+    }
+    try {
+      window.dispatchEvent(new CustomEvent('lc:open-switch-server'));
+    } catch {}
   };
 
   const handleDisconnect = async () => {
@@ -110,30 +169,20 @@ export function ServerConnectionCard({ compact = false }: { compact?: boolean })
         </span>
         <button
           type="button"
-          onClick={() => void handleCopyInvite()}
+          onClick={() => void handleCopyPlain()}
           className="inline-flex items-center gap-1 underline hover:text-[var(--text-primary)] cursor-pointer"
         >
-          {copied ? <Check size={11} style={{ color: '#4ADE80' }} /> : <Copy size={11} />}
-          <span>{copied ? 'Copied Invite!' : 'Copy Invite Code'}</span>
+          {copiedPlain ? <Check size={11} style={{ color: '#4ADE80' }} /> : <Copy size={11} />}
+          <span>{copiedPlain ? 'Copied Invite!' : 'Copy Invite Code'}</span>
         </button>
         <span>·</span>
         <button
           type="button"
-          onClick={() => setConfirmOpen(true)}
+          onClick={triggerSwitchServer}
           className="underline hover:text-[var(--text-primary)] cursor-pointer"
         >
           Switch Server
         </button>
-        <ConfirmDialog
-          open={confirmOpen}
-          onOpenChange={setConfirmOpen}
-          title="Switch or Disconnect Server?"
-          description={`This clears "${cfg.name}" from this PC and returns to the Server Setup Wizard. Your account & server data remain completely safe.`}
-          cancelLabel="Cancel"
-          confirmLabel="Switch Server"
-          destructive
-          onConfirm={() => void handleDisconnect()}
-        />
       </div>
     );
   }
@@ -142,7 +191,7 @@ export function ServerConnectionCard({ compact = false }: { compact?: boolean })
 
   return (
     <div
-      className="p-4 rounded-[12px] space-y-3"
+      className="p-4 rounded-[12px] space-y-3.5"
       style={{ backgroundColor: 'var(--surface-1)', border: '1px solid var(--border-subtle)' }}
     >
       <div className="flex items-start justify-between gap-3">
@@ -164,70 +213,147 @@ export function ServerConnectionCard({ compact = false }: { compact?: boolean })
         </div>
       </div>
 
-      <p className="text-[11.5px] leading-snug" style={{ color: 'var(--text-secondary)' }}>
-        Share a <strong>1-Click Friend Invite Code</strong> for instant joining, or toggle <strong>Protect with Passphrase</strong> to create an encrypted personal backup code (AES-GCM-256). Never includes Secret, service_role, or LiveKit keys.
-      </p>
-
-      {/* Passphrase Lock Toggle */}
+      {/* Option A — 1-Click Friend Invite Code */}
       <div
-        className="p-2.5 rounded-[9px] space-y-2"
+        className="p-3 rounded-[10px] space-y-2"
+        style={{ backgroundColor: 'var(--surface-0)', border: '1px solid var(--border-subtle)' }}
+      >
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+            <KeyRound size={13} style={{ color: 'var(--accent)' }} />
+            <span>Option A · 1-Click Friend Invite Code</span>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            data-testid="copy-plain-invite-code"
+            onClick={() => void handleCopyPlain()}
+            className="lc-press inline-flex items-center gap-1.5 h-8 px-3 rounded-[8px] text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+            style={{
+              backgroundColor: copiedPlain ? '#16A34A' : 'var(--accent)',
+              color: '#FFFFFF',
+            }}
+          >
+            {copiedPlain ? <Check size={13} /> : <Copy size={13} />}
+            <span>{copiedPlain ? 'Copied!' : 'Copy 1-Click Friend Invite Code'}</span>
+          </button>
+        </div>
+        <div
+          className="mono-font text-[10.5px] truncate px-2 py-1 rounded-[6px]"
+          style={{ backgroundColor: 'var(--surface-2)', color: 'var(--text-muted)', border: '1px solid var(--border-subtle)' }}
+          title={plainCode}
+        >
+          {plainCode.slice(0, 62)}…
+        </div>
+        <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+          Includes only Project URL + Public Publishable Key. Never includes Secret, service_role, or LiveKit keys.
+        </p>
+      </div>
+
+      {/* Option B — Passphrase-Protected Encrypted Code */}
+      <div
+        className="p-3 rounded-[10px] space-y-2.5"
         style={{ backgroundColor: 'var(--surface-0)', border: '1px solid var(--border-subtle)' }}
       >
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[12px] font-medium" style={{ color: 'var(--text-primary)' }}>
+          <div className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
             <Lock size={13} style={{ color: protectWithPass ? 'var(--accent)' : 'var(--text-muted)' }} />
-            <span>Protect with Passphrase</span>
+            <span>Option B · Passphrase-Protected Code (AES-GCM-256)</span>
           </div>
           <LcSwitch
             checked={protectWithPass}
             onCheckedChange={(v) => {
               setProtectWithPass(v);
-              setCopied(false);
+              setCopiedLocked(false);
             }}
             ariaLabel="Protect invite code with passphrase"
           />
         </div>
         {protectWithPass && (
-          <input
-            type="password"
-            value={passphrase}
-            onChange={(e) => setPassphrase(e.target.value)}
-            placeholder="Enter passphrase (min 4 chars) to encrypt code…"
-            className="w-full h-8 px-2.5 rounded-[7px] text-[12px] focus:outline-none focus:border-[var(--accent)]"
-            style={{
-              backgroundColor: 'var(--surface-2)',
-              border: '1px solid var(--border-default)',
-              color: 'var(--text-primary)',
-            }}
-          />
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <SmoothInput
+                  type={showPassphrase ? 'text' : 'password'}
+                  wrapperClassName="w-full"
+                  value={passphrase}
+                  onChange={(e) => setPassphrase(e.target.value)}
+                  placeholder="Set passphrase (min 6 chars)…"
+                  className="w-full h-8 pl-2.5 pr-8 rounded-[7px] text-[12px] focus:outline-none focus:border-[var(--accent)]"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    border: '1px solid var(--border-default)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassphrase((v) => !v)}
+                  aria-label={showPassphrase ? 'Hide passphrase' : 'Show passphrase'}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded cursor-pointer hover:bg-white/10"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {showPassphrase ? <EyeOff size={12} /> : <Eye size={12} />}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const gen = generateStrongPassphrase();
+                  setPassphrase(gen);
+                  setShowPassphrase(true);
+                  addToast('Strong passphrase generated — share it privately!');
+                }}
+                className="lc-press h-8 px-2.5 rounded-[7px] text-[11.5px] font-medium cursor-pointer shrink-0 hover:bg-[var(--surface-3)]"
+                style={{ color: 'var(--text-primary)', border: '1px solid var(--border-default)' }}
+              >
+                Generate Strong
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+                Encrypted locally with WebCrypto PBKDF2 (100k iterations) + AES-GCM-256.
+              </span>
+              <button
+                type="button"
+                disabled={busy || passphrase.trim().length < 6}
+                data-testid="copy-locked-invite-code"
+                onClick={() => void handleCopyLocked()}
+                className="lc-press inline-flex items-center gap-1.5 h-8 px-3 rounded-[8px] text-[11.5px] font-semibold cursor-pointer disabled:opacity-45 shrink-0"
+                style={{
+                  backgroundColor: copiedLocked ? '#16A34A' : 'var(--accent)',
+                  color: '#FFFFFF',
+                }}
+              >
+                {copiedLocked ? <Check size={12} /> : <Lock size={12} />}
+                <span>{copiedLocked ? 'Copied Locked!' : 'Generate & Copy Locked Code'}</span>
+              </button>
+            </div>
+          </div>
         )}
       </div>
 
+      {/* Non-destructive Switch Server vs Explicit Destructive Disconnect (LEFT destructive, RIGHT non-destructive) */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <button
           type="button"
-          onClick={() => setConfirmOpen(true)}
+          data-testid="disconnect-server-btn"
+          onClick={() => setDisconnectConfirmOpen(true)}
           className="lc-press inline-flex items-center gap-1.5 h-8 px-3 rounded-[8px] text-[12px] font-medium cursor-pointer hover:bg-white/5"
           style={{ color: '#F87171', border: '1px solid rgba(218,55,60,0.3)' }}
         >
           <LogOut size={13} />
-          <span>Switch / Disconnect Server</span>
+          <span>Disconnect Server</span>
         </button>
         <button
           type="button"
-          disabled={busy}
-          onClick={() => void handleCopyInvite()}
-          className="lc-press inline-flex items-center gap-1.5 h-8 px-3.5 rounded-[8px] text-[12px] font-semibold cursor-pointer disabled:opacity-50"
-          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+          data-testid="switch-server-btn"
+          onClick={triggerSwitchServer}
+          className="lc-press inline-flex items-center gap-1.5 h-8 px-3 rounded-[8px] text-[12px] font-semibold cursor-pointer hover:bg-[var(--surface-3)]"
+          style={{ color: 'var(--text-primary)', border: '1px solid var(--border-default)' }}
         >
-          {copied ? <Check size={13} /> : protectWithPass ? <Lock size={13} /> : <Copy size={13} />}
-          <span>
-            {copied
-              ? 'Copied Code!'
-              : protectWithPass
-                ? 'Copy Password-Locked Code'
-                : 'Copy 1-Click Friend Invite Code'}
-          </span>
+          <ArrowLeftRight size={13} />
+          <span>Switch Server</span>
         </button>
       </div>
 
@@ -279,12 +405,12 @@ export function ServerConnectionCard({ compact = false }: { compact?: boolean })
       )}
 
       <ConfirmDialog
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        title="Switch or Disconnect Server?"
-        description={`This clears "${cfg.name}" from this PC and returns to the Server Setup Wizard. Your saved servers list stays ready for 1-click reconnect.`}
+        open={disconnectConfirmOpen}
+        onOpenChange={setDisconnectConfirmOpen}
+        title="Disconnect Server?"
+        description={`This signs you out and clears "${cfg.name}" from this PC. Your account and server data remain completely safe on Supabase, and your Saved Servers list stays ready for 1-click reconnect.`}
         cancelLabel="Cancel"
-        confirmLabel="Switch Server"
+        confirmLabel="Disconnect"
         destructive
         onConfirm={() => void handleDisconnect()}
       />

@@ -5,6 +5,10 @@ import './components/cosmetics/cosmetics.css';
 import App from './App';
 import { OverlayView } from './features/overlay/OverlayView';
 import { RootErrorBoundary, recordCrashSummary } from './components/ui/RootErrorBoundary';
+import { installSafeErrorCapture } from './lib/safeDiagnostics';
+
+// Log unexpected async/runtime errors into sanitized ring buffer without blanking the screen.
+installSafeErrorCapture();
 
 // Log unexpected async/runtime errors for diagnostics without blanking the screen.
 window.addEventListener('error', (event) => {

@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Check, Copy, FolderOpen, RefreshCw, ShieldCheck, Trash2, Upload, Wifi, WifiOff, X } from 'lucide-react';
 import { sanitizeLanFilename } from '../../lib/safeCalc';
 import { isTauri } from '../../lib/tauri';
+import { SmoothInput } from '../../components/ui/SmoothCaret';
 import { useAppStore } from '../../stores/useAppStore';
 
 interface LanPeer {
@@ -414,21 +415,23 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
           {enabled && (
             <div className="space-y-2">
               <div className="flex gap-2">
-                <input
+                <SmoothInput
                   type="text"
+                  wrapperClassName="w-36 shrink-0"
                   maxLength={4}
                   value={enteredPin}
                   onChange={(e) => setEnteredPin(e.target.value.replace(/\D/g, ''))}
                   placeholder="Peer 4-digit PIN…"
-                  className="w-36 h-9 px-3 rounded-[8px] text-[12.5px] mono-font"
+                  className="h-9 px-3 rounded-[8px] text-[12.5px] mono-font"
                   style={{ backgroundColor: 'var(--surface-0)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}
                 />
-                <input
+                <SmoothInput
                   type="text"
+                  wrapperClassName="flex-1 min-w-0"
                   value={manualHost}
                   onChange={(e) => setManualHost(e.target.value)}
                   placeholder="Direct IP (optional, e.g. 192.168.1.25)"
-                  className="flex-1 h-9 px-3 rounded-[8px] text-[12px]"
+                  className="h-9 px-3 rounded-[8px] text-[12px]"
                   style={{ backgroundColor: 'var(--surface-0)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}
                 />
                 <button
@@ -515,13 +518,14 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
                     ))}
                   </div>
                   <div className="flex gap-2">
-                    <input
+                    <SmoothInput
                       type="text"
+                      wrapperClassName="flex-1 min-w-0"
                       value={chatText}
                       onChange={(e) => setChatText(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') void handleSendChat(); }}
                       placeholder="LAN message…"
-                      className="flex-1 h-9 px-3 rounded-[8px] text-[12.5px]"
+                      className="h-9 px-3 rounded-[8px] text-[12.5px]"
                       style={{ backgroundColor: 'var(--surface-0)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}
                     />
                     <label className="h-9 px-2.5 rounded-[8px] inline-flex items-center justify-center cursor-pointer" style={{ backgroundColor: 'var(--surface-3)' }} title="Drop file (max 25 MB)">

@@ -1817,6 +1817,44 @@ export default function LiveKitEngine() {
     });
   }, [selectedCameraId]);
 
+  // Device hot-swap recovery (USB/Bluetooth headset plug/unplug mid-call)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.addEventListener) return;
+    let debounceTimer: number | null = null;
+    const handleDeviceChange = () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        void (async () => {
+          try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const room = roomRef.current;
+            if (!room) return;
+            const audioInputs = devices.filter((d) => d.kind === 'audioinput');
+            const audioOutputs = devices.filter((d) => d.kind === 'audiooutput');
+            const { selectedAudioInputId: curIn, selectedAudioOutputId: curOut } = useVoiceStore.getState();
+
+            if (curIn && curIn !== 'default' && !audioInputs.some((d) => d.deviceId === curIn)) {
+              const fallbackIn = audioInputs[0]?.deviceId || 'default';
+              useVoiceStore.getState().setSelectedAudioInputId(fallbackIn === 'default' ? null : fallbackIn);
+              await room.switchActiveDevice('audioinput', fallbackIn).catch(() => {});
+              useAppStore.getState().addToast('Microphone changed — switched to default audio input.');
+            }
+            if (curOut && curOut !== 'default' && !audioOutputs.some((d) => d.deviceId === curOut)) {
+              const fallbackOut = audioOutputs[0]?.deviceId || 'default';
+              useVoiceStore.getState().setSelectedAudioOutputId(fallbackOut === 'default' ? null : fallbackOut);
+              await room.switchActiveDevice('audiooutput', fallbackOut).catch(() => {});
+            }
+          } catch {}
+        })();
+      }, 350);
+    };
+    navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange);
+    return () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      navigator.mediaDevices.removeEventListener('devicechange', handleDeviceChange);
+    };
+  }, []);
+
   // Optional lazy Krisp Noise Suppression (serialized teardown/init; also hooked on LocalTrackPublished!)
   useEffect(() => {
     syncKrisp(roomRef.current);

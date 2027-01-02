@@ -1,5 +1,6 @@
 // Lazy-Loaded Auth Modal (aligned with hardened AuthGate design tokens & security rules)
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { SmoothInput } from '../../components/ui/SmoothCaret';
 import { Eye, EyeOff, Loader2, Lock, X } from 'lucide-react';
 import {
   getSupabase,
@@ -222,8 +223,9 @@ export default function AuthModal({ onClose }: { onClose: () => void }) {
           <form onSubmit={submit} className="space-y-2.5 text-[12.5px]" noValidate>
             {mode === 'signup' && (
               <>
-                <input
+                <SmoothInput
                   type="text"
+                  wrapperClassName="w-full"
                   required
                   maxLength={24}
                   placeholder="Unique @username (3-24 chars)"
@@ -236,8 +238,9 @@ export default function AuthModal({ onClose }: { onClose: () => void }) {
                     color: 'var(--text-primary)',
                   }}
                 />
-                <input
+                <SmoothInput
                   type="text"
+                  wrapperClassName="w-full"
                   maxLength={40}
                   placeholder="Display Name"
                   value={displayName}
@@ -251,8 +254,9 @@ export default function AuthModal({ onClose }: { onClose: () => void }) {
                 />
               </>
             )}
-            <input
+            <SmoothInput
               type="email"
+              wrapperClassName="w-full"
               required
               autoComplete="email"
               placeholder="Email address"
@@ -268,8 +272,9 @@ export default function AuthModal({ onClose }: { onClose: () => void }) {
             {mode !== 'reset' && (
               <div className="space-y-1.5">
                 <div className="relative">
-                  <input
+                  <SmoothInput
                     type={showPw ? 'text' : 'password'}
+                    wrapperClassName="w-full"
                     required
                     minLength={mode === 'signup' ? 8 : 6}
                     autoComplete={mode === 'login' ? 'current-password' : 'new-password'}

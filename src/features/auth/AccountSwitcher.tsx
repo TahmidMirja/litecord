@@ -172,7 +172,7 @@ export function AccountSwitcher({
             Accounts on This PC
           </h3>
           <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-            Only profile metadata is remembered locally — passwords are never stored. Switching signs out and asks to re-authenticate.
+            Only profile metadata is remembered locally — passwords are never stored. Your current session stays safe until you finish signing into another account.
           </p>
         </div>
         <button

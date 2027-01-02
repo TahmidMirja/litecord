@@ -179,7 +179,7 @@ export function UpdateBanner({
               className="lc-press rounded-[8px] px-2.5 py-1.5 text-[12px] font-medium cursor-pointer hover:bg-[var(--surface-3)]"
               style={{ color: 'var(--text-secondary)' }}
             >
-              {state === 'available' ? 'Skip' : 'Dismiss'}
+              {state === 'available' ? 'Later' : 'Dismiss'}
             </button>
 
             {state === 'available' && onDownloadAndRestart && (
@@ -193,7 +193,7 @@ export function UpdateBanner({
                 }}
               >
                 <Download size={13} />
-                Update &amp; Install
+                Install Now
               </button>
             )}
 

@@ -1,4 +1,4 @@
-# LiteCord v1.4.2 — Visual Self-Host & Local LAN Guide (2026/2027 Edition)
+# LiteCord v1.5.0 — Visual Self-Host & Local LAN Guide (2026/2027 Edition)
 
 > **Never used Supabase or LiveKit before?** No problem! Every single click, button, and command below matches the **current 2026/2027 Supabase Dashboard** (`Connect` button, `sb_publishable_...` Publishable keys, `CONFIGURATION → API Keys`, `INTEGRATIONS → Data API`) and **LiveKit Cloud Dashboard**.
 
@@ -6,9 +6,9 @@
   <img src="docs/media/setup-walkthrough-preview.gif" alt="LiteCord — 60-Second Setup Walkthrough Preview" width="760" />
   <br />
   <sub>
-    <a href="https://github.com/TahmidMirja/litecord/releases/download/v1.4.2/LiteCord-v1.4.1-Setup-Walkthrough.mp4"><strong>▶ Watch Full 60s Setup Walkthrough Video (1080p60 MP4)</strong></a>
+    <a href="https://github.com/TahmidMirja/litecord/releases/download/v1.5.0/LiteCord-v1.4.1-Setup-Walkthrough.mp4"><strong>▶ Watch Full 60s Setup Walkthrough Video (1080p60 MP4)</strong></a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/TahmidMirja/litecord/releases/latest/download/LiteCord_1.4.2_x64-setup.exe"><strong>Download LiteCord_1.4.2_x64-setup.exe</strong></a>
+    <a href="https://github.com/TahmidMirja/litecord/releases/latest/download/LiteCord_1.5.0_x64-setup.exe"><strong>Download LiteCord_1.5.0_x64-setup.exe</strong></a>
   </sub>
 </div>
 
@@ -31,7 +31,7 @@ You only do this **once**. After setup, you own a full private LiteCord instance
 
 ### Step 1 — Download & Install LiteCord
 1. Open **[GitHub Releases → Latest](https://github.com/TahmidMirja/litecord/releases/latest)**.
-2. Click **`LiteCord_1.4.2_x64-setup.exe`** (`~5.7 MiB`) to download.
+2. Click **`LiteCord_1.5.0_x64-setup.exe`** (`~5.7 MiB`) to download.
 3. Run the installer.
    - *If Windows SmartScreen pops up:* click **`More info`** → **`Run anyway`**. *(Standard for new indie open-source executables without a paid code-signing certificate.)*
 
@@ -141,7 +141,7 @@ The script links your Supabase project, pushes the schema, sets `LIVEKIT_URL` / 
 
 ## Part B — Friends Joining Your Squad (30 Seconds, Zero Coding)
 
-1. Download and install **[`LiteCord_1.4.2_x64-setup.exe`](https://github.com/TahmidMirja/litecord/releases/latest/download/LiteCord_1.4.2_x64-setup.exe)**. *(If SmartScreen shows, click `More info` → `Run anyway`.)*
+1. Download and install **[`LiteCord_1.5.0_x64-setup.exe`](https://github.com/TahmidMirja/litecord/releases/latest/download/LiteCord_1.5.0_x64-setup.exe)**. *(If SmartScreen shows, click `More info` → `Run anyway`.)*
 2. Leave LiteCord on the **`Friend Invite Code`** tab and paste the code your admin sent you:
    - Plain `litecord-cfg:...` codes show a green server preview instantly.
    - Password-locked `litecord-locked:...` codes **automatically reveal a Passphrase input box** — type the passphrase to unlock in memory.

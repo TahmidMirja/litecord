@@ -28,6 +28,9 @@ _ref_frames/
 launch-video-remotion/
 brag-output/
 
+# Local Working Checklist (never push to public repo)
+GOLD_MASTER_CHECKLIST.md
+
 # OS / Editor
 .DS_Store
 Thumbs.db

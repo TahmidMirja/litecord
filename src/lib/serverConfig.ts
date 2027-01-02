@@ -552,6 +552,9 @@ export async function clearServerConfig(opts?: { clearLocalCache?: boolean }): P
   emitServerConfigChange();
 }
 
+const PAUSED_PROJECT_TIP =
+  'Your Supabase project may be paused (Free Tier pauses after 7 days of inactivity) — open Supabase Dashboard, click Restore, and retry.';
+
 export async function testServerConnection(
   supabaseUrl: string,
   supabaseAnonKey: string,
@@ -564,7 +567,8 @@ export async function testServerConnection(
   if (!validated.ok) {
     return { ok: false, status: 0, latencyMs: 0, error: validated.error };
   }
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+  const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+  if (!isOnline) {
     return {
       ok: false,
       status: 0,
@@ -598,6 +602,14 @@ export async function testServerConnection(
         error: `Rejected by server (HTTP ${resp.status}). Double-check your Publishable key (sb_publishable_...) or legacy anon key.`,
       };
     }
+    if (resp.status === 540 || resp.status === 503 || resp.status === 522) {
+      return {
+        ok: false,
+        status: resp.status,
+        latencyMs,
+        error: `Server responded HTTP ${resp.status}. ${PAUSED_PROJECT_TIP}`,
+      };
+    }
     return {
       ok: false,
       status: resp.status,
@@ -608,8 +620,8 @@ export async function testServerConnection(
     const latencyMs = Math.max(1, Math.round(performance.now() - t0));
     const msg =
       err instanceof Error && err.name === 'AbortError'
-        ? 'Connection timed out (7s). Check your Supabase URL or internet connection.'
-        : 'Could not reach server. Verify the URL is correct and the project is not paused.';
+        ? `Connection timed out (7s). ${PAUSED_PROJECT_TIP}`
+        : `Could not reach server. ${PAUSED_PROJECT_TIP}`;
     return { ok: false, status: 0, latencyMs, error: msg };
   } finally {
     globalThis.clearTimeout(timer);

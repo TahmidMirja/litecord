@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Check,
   CheckCircle2,
   Eye,
@@ -29,6 +30,11 @@ export interface AuthGateProps {
   notice?: string | null;
   initialEmail?: string;
   onAuthSuccess?: () => void;
+  /** When opened non-destructively from Switch Account, returns instantaneously without signing out! */
+  returnToAccount?: { displayName: string; username?: string } | null;
+  onCancelSwitch?: () => void;
+  /** Opens ServerSetupWizard non-destructively without clearing current server config. */
+  onOpenServerSetup?: () => void;
 }
 
 export interface PasswordStrength {
@@ -140,7 +146,14 @@ function mapAuthError(err: unknown): string {
 type AuthMode = 'login' | 'signup' | 'reset' | 'verify';
 type UsernameAvailability = 'idle' | 'invalid' | 'checking' | 'available' | 'taken' | 'unknown';
 
-export function AuthGate({ notice = null, initialEmail = '', onAuthSuccess }: AuthGateProps) {
+export function AuthGate({
+  notice = null,
+  initialEmail = '',
+  onAuthSuccess,
+  returnToAccount = null,
+  onCancelSwitch,
+  onOpenServerSetup,
+}: AuthGateProps) {
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
@@ -171,6 +184,19 @@ export function AuthGate({ notice = null, initialEmail = '', onAuthSuccess }: Au
   useEffect(() => {
     if (initialEmail) setEmail(initialEmail);
   }, [initialEmail]);
+
+  // Allow Esc to return cleanly when switching accounts non-destructively
+  useEffect(() => {
+    if (!returnToAccount || !onCancelSwitch) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCancelSwitch();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [returnToAccount, onCancelSwitch]);
 
   useEffect(() => {
     setNoticeDismissed(false);
@@ -442,6 +468,58 @@ export function AuthGate({ notice = null, initialEmail = '', onAuthSuccess }: Au
           boxShadow: 'var(--shadow-popover)',
         }}
       >
+        {/* Top-left non-destructive Back button (zero dead-end navigation traps!) */}
+        {(returnToAccount || mode !== 'login' || onOpenServerSetup) && (
+          <div className="flex items-center justify-between gap-2 -mt-1">
+            {returnToAccount && onCancelSwitch ? (
+              <button
+                type="button"
+                data-testid="auth-back-to-account-top"
+                onClick={onCancelSwitch}
+                className="lc-press inline-flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1 rounded-[7px] cursor-pointer hover:bg-[var(--surface-3)]"
+                style={{ color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)' }}
+              >
+                <ArrowLeft size={13} />
+                <span>Back to {returnToAccount.username ? `@${returnToAccount.username}` : returnToAccount.displayName}</span>
+              </button>
+            ) : mode !== 'login' ? (
+              <button
+                type="button"
+                data-testid="auth-back-to-signin-top"
+                onClick={() => switchMode('login')}
+                className="lc-press inline-flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1 rounded-[7px] cursor-pointer hover:bg-[var(--surface-3)]"
+                style={{ color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)' }}
+              >
+                <ArrowLeft size={13} />
+                <span>Back to Sign In</span>
+              </button>
+            ) : onOpenServerSetup ? (
+              <button
+                type="button"
+                data-testid="auth-back-to-setup-top"
+                onClick={onOpenServerSetup}
+                className="lc-press inline-flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1 rounded-[7px] cursor-pointer hover:bg-[var(--surface-3)]"
+                style={{ color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)' }}
+              >
+                <ArrowLeft size={13} />
+                <span>Back to Server Setup</span>
+              </button>
+            ) : (
+              <span />
+            )}
+            {mode === 'signup' && onOpenServerSetup && (
+              <button
+                type="button"
+                data-testid="signup-back-to-setup"
+                onClick={onOpenServerSetup}
+                className="text-[11.5px] underline cursor-pointer hover:text-[var(--text-primary)]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Server Setup
+              </button>
+            )}
+          </div>
+        )}
         {notice && !noticeDismissed && (
           <div
             role="status"
@@ -681,8 +759,9 @@ export function AuthGate({ notice = null, initialEmail = '', onAuthSuccess }: Au
                     </div>
                     <label className="block space-y-1 text-[12px]">
                       <span className="font-medium uppercase tracking-[0.05em]" style={{ color: 'var(--text-secondary)' }}>Your Answer</span>
-                      <input
+                      <SmoothInput
                         type="text"
+                        wrapperClassName="w-full"
                         required
                         value={resetAnswer}
                         onChange={(e) => setResetAnswer(e.target.value)}
@@ -693,8 +772,9 @@ export function AuthGate({ notice = null, initialEmail = '', onAuthSuccess }: Au
                     </label>
                     <label className="block space-y-1 text-[12px]">
                       <span className="font-medium uppercase tracking-[0.05em]" style={{ color: 'var(--text-secondary)' }}>New Password</span>
-                      <input
+                      <SmoothInput
                         type="password"
+                        wrapperClassName="w-full"
                         required
                         minLength={8}
                         value={resetNewPw}
@@ -716,8 +796,9 @@ export function AuthGate({ notice = null, initialEmail = '', onAuthSuccess }: Au
                     Password
                   </span>
                   <div className="relative">
-                    <input
+                    <SmoothInput
                       type={showPw ? 'text' : 'password'}
+                      wrapperClassName="w-full"
                       required
                       minLength={mode === 'signup' ? 8 : 6}
                       autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
@@ -780,8 +861,9 @@ export function AuthGate({ notice = null, initialEmail = '', onAuthSuccess }: Au
                     <option value="__custom__">Write my own question…</option>
                   </select>
                   {secQuestion === '__custom__' && (
-                    <input
+                    <SmoothInput
                       type="text"
+                      wrapperClassName="w-full"
                       maxLength={160}
                       value={secCustomQuestion}
                       onChange={(e) => setSecCustomQuestion(e.target.value)}
@@ -790,8 +872,9 @@ export function AuthGate({ notice = null, initialEmail = '', onAuthSuccess }: Au
                       style={{ backgroundColor: 'var(--surface-0)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}
                     />
                   )}
-                  <input
+                  <SmoothInput
                     type="text"
+                    wrapperClassName="w-full"
                     maxLength={120}
                     value={secAnswer}
                     onChange={(e) => setSecAnswer(e.target.value)}
@@ -951,10 +1034,22 @@ export function AuthGate({ notice = null, initialEmail = '', onAuthSuccess }: Au
         )}
 
         <div
-          className="flex flex-col items-center gap-1 pt-2 text-[11px]"
+          className="flex flex-col items-center gap-1.5 pt-2 text-[11px]"
           style={{ color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)' }}
         >
-          <ServerConnectionCard compact />
+          {returnToAccount && onCancelSwitch && (
+            <button
+              type="button"
+              data-testid="auth-back-to-account-bottom"
+              onClick={onCancelSwitch}
+              className="lc-press w-full h-8 rounded-[8px] text-[12px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[var(--surface-3)]"
+              style={{ color: 'var(--text-primary)', border: '1px solid var(--border-default)' }}
+            >
+              <ArrowLeft size={13} />
+              <span>Back to {returnToAccount.username ? `@${returnToAccount.username}` : returnToAccount.displayName}</span>
+            </button>
+          )}
+          <ServerConnectionCard compact onRequestSwitchServer={onOpenServerSetup} />
           <div className="flex items-center justify-center gap-1.5">
             <ShieldCheck size={13} strokeWidth={1.75} />
             <span>Open-Source · 100% Free Forever · Zero Ads</span>

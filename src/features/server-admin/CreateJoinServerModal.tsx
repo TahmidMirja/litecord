@@ -15,6 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { SmoothInput } from '../../components/ui/SmoothCaret';
 import { ImageCropModal } from '../../components/ui/ImageCropModal';
 import {
   fetchServerTemplatesRemote,
@@ -480,8 +481,9 @@ export function CreateJoinServerModal({
                   <span className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: 'var(--text-muted)' }}>
                     Server Name
                   </span>
-                  <input
+                  <SmoothInput
                     type="text"
+                    wrapperClassName="w-full"
                     maxLength={64}
                     required
                     value={serverName}
@@ -503,8 +505,9 @@ export function CreateJoinServerModal({
                   <span className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: 'var(--text-muted)' }}>
                     Description (optional)
                   </span>
-                  <input
+                  <SmoothInput
                     type="text"
+                    wrapperClassName="w-full"
                     maxLength={300}
                     value={serverDesc}
                     onChange={(e) => setServerDesc(e.target.value)}
