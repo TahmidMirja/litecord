@@ -1,0 +1,32 @@
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+*.p12
+*.pfx
+*.sig
+latest.json
+
+# Dependencies & Build
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Tauri / Rust
+src-tauri/target/
+src-tauri/WixTools/
+
+# Test Reports & Training Reference Media (never push to GitHub)
+playwright-report/
+test-results/
+train inspreiton video/
+nitro shop inspreiton/
+reference_screens/
+_ref_frames/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log

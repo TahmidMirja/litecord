@@ -1,0 +1,74 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "LiteCord",
+  "version": "1.4.0",
+  "identifier": "com.litecord.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "LiteCord",
+        "width": 1280,
+        "height": 760,
+        "minWidth": 820,
+        "minHeight": 540,
+        "decorations": false,
+        "transparent": false,
+        "resizable": true,
+        "center": true,
+        "backgroundColor": "#111317",
+        "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required --disable-background-networking --disable-component-update --disable-default-apps --disable-extensions --disable-sync --disable-translate --metrics-recording-only --no-first-run --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com https://www.dailymotion.com https://streamable.com https://clips.twitch.tv https://www.facebook.com https://www.tiktok.com https://www.instagram.com; img-src 'self' data: blob: asset: http://asset.localhost https://asset.localhost https://*.supabase.co https://*.tenor.com https://*.giphy.com https://*.googleusercontent.com https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob: asset: http://asset.localhost https://asset.localhost https://*.supabase.co https:; connect-src 'self' ipc: http://ipc.localhost https://*.supabase.co wss://*.supabase.co https://*.livekit.cloud wss://*.livekit.cloud https://integrations.livekit.io https://api.github.com https://github.com https://objects.githubusercontent.com https://tenor.googleapis.com https://api.klipy.com https://*.giphy.com https://*.tenor.com https:"
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["litecord"]
+      }
+    },
+    "updater": {
+      "endpoints": [
+        "https://github.com/tahmidmirja/litecord/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      },
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI4Qjk5M0ZENjBCRjM3M0MKUldROE43OWcvWk81S0w1KzNFWHV6OGs2cFdnMC9FVG1zWXBYN2Q3RDMxd1NEc0V2cXNUaUpSQVYK"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "compression": "lzma",
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "icons/nsis-header.bmp",
+        "sidebarImage": "icons/nsis-sidebar.bmp"
+      }
+    }
+  }
+}
