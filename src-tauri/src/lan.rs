@@ -7,7 +7,7 @@ use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -58,6 +58,7 @@ pub struct LanStatusSnapshot {
     pub node_id: String,
     pub pin: String,
     pub tcp_port: u16,
+    pub local_ips: Vec<String>,
     pub peers: Vec<LanPeer>,
     pub pending_pairs: Vec<LanPendingPair>,
     pub messages: Vec<LanChatEvent>,
@@ -122,6 +123,44 @@ fn now_ms() -> u64 {
 
 pub fn is_valid_pin(pin: &str) -> bool {
     pin.len() == 4 && pin.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Detects the machine's active non-loopback LAN IPv4 address(es) without sending packets.
+pub fn detect_local_ipv4s() -> Vec<String> {
+    let mut found = Vec::new();
+    for probe in ["192.168.1.1:80", "192.168.0.1:80", "10.0.0.1:80", "172.16.0.1:80", "8.8.8.8:80"] {
+        if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+            if sock.connect(probe).is_ok() {
+                if let Ok(local) = sock.local_addr() {
+                    if let std::net::IpAddr::V4(v4) = local.ip() {
+                        if !v4.is_loopback() && !v4.is_unspecified() && !v4.is_link_local() {
+                            let s = v4.to_string();
+                            if !found.contains(&s) {
+                                found.push(s);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Computes directed /24 subnet broadcast targets alongside 255.255.255.255 so Windows hotspots
+/// and home routers that filter global broadcast still discover same-subnet peers.
+pub fn broadcast_targets(local_ips: &[String]) -> Vec<String> {
+    let mut targets = vec!["255.255.255.255".to_string()];
+    for ip_str in local_ips {
+        if let Ok(v4) = ip_str.parse::<Ipv4Addr>() {
+            let oct = v4.octets();
+            let bcast = Ipv4Addr::new(oct[0], oct[1], oct[2], 255).to_string();
+            if !targets.contains(&bcast) {
+                targets.push(bcast);
+            }
+        }
+    }
+    targets
 }
 
 fn constant_time_eq(a: &str, b: &str) -> bool {
@@ -268,7 +307,9 @@ struct LanInner {
     display_name: String,
     pin: String,
     tcp_port: u16,
+    local_ips: Vec<String>,
     drops_dir: PathBuf,
+    history_path: PathBuf,
     peers: HashMap<String, LanPeer>,
     pending_pairs: HashMap<String, LanPendingPair>,
     /// Tracks outbound PairRequests we initiated: req_id -> (expected_ip, expected_port).
@@ -289,16 +330,54 @@ pub struct LanState {
 impl LanState {
     pub fn new(app_data_dir: PathBuf) -> Self {
         let drops_dir = app_data_dir.join("lan_drops");
+        let history_path = app_data_dir.join("lan_history.json");
         let _ = std::fs::create_dir_all(&drops_dir);
+        let loaded_messages = std::fs::read_to_string(&history_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Vec<LanChatEvent>>(&s).ok())
+            .map(|mut v| {
+                if v.len() > 200 {
+                    let drop_n = v.len() - 200;
+                    v.drain(0..drop_n);
+                }
+                v
+            })
+            .unwrap_or_default();
         let node_id = format!("lc-{}-{}", std::process::id(), now_ms() % 1_000_000);
         let inner = LanInner {
             node_id,
+            local_ips: detect_local_ipv4s(),
             drops_dir,
+            history_path,
+            messages: loaded_messages,
             ..Default::default()
         };
         Self {
             running: Arc::new(AtomicBool::new(false)),
             inner: Arc::new(Mutex::new(inner)),
+        }
+    }
+
+    pub fn drops_dir(&self) -> PathBuf {
+        self.inner
+            .lock()
+            .map(|g| g.drops_dir.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn clear_messages(&self) -> Result<(), String> {
+        let path = {
+            let mut g = self.inner.lock().map_err(|_| "lan lock")?;
+            g.messages.clear();
+            g.history_path.clone()
+        };
+        let _ = std::fs::remove_file(&path);
+        Ok(())
+    }
+
+    fn persist_messages_locked(g: &LanInner) {
+        if let Ok(json) = serde_json::to_string(&g.messages) {
+            let _ = std::fs::write(&g.history_path, json);
         }
     }
 
@@ -341,19 +420,20 @@ impl LanState {
             .map_err(|e| format!("local addr: {e}"))?
             .port();
 
-        let (node_id, drops_dir) = {
+        let (node_id, drops_dir, local_ips) = {
             let mut g = self.inner.lock().map_err(|_| "lan lock")?;
+            let detected_ips = detect_local_ipv4s();
             g.display_name = clean_name.clone();
             g.pin = pin.clone();
             g.tcp_port = bound_port;
+            g.local_ips = detected_ips.clone();
             g.peers.clear();
             g.pending_pairs.clear();
             g.outgoing_pairs.clear();
             g.peer_tokens.clear();
             g.allowed_peer_ids.clear();
-            g.messages.clear();
             let _ = std::fs::create_dir_all(&g.drops_dir);
-            (g.node_id.clone(), g.drops_dir.clone())
+            (g.node_id.clone(), g.drops_dir.clone(), detected_ips)
         };
 
         self.running.store(true, Ordering::SeqCst);
@@ -381,11 +461,12 @@ impl LanState {
             }
         });
 
-        // Spawn UDP beacon + listener thread (optional for isolated unit tests)
+        // Spawn UDP beacon + listener thread (multi-subnet safe; optional for isolated unit tests)
         if let Some(uport) = udp_port {
             let run_udp = Arc::clone(&self.running);
             let inner_udp = Arc::clone(&self.inner);
             let my_id = node_id.clone();
+            let init_targets = broadcast_targets(&local_ips);
             std::thread::spawn(move || {
                 let Ok(sock) = UdpSocket::bind(("0.0.0.0", uport)) else {
                     return;
@@ -394,6 +475,7 @@ impl LanState {
                 let _ = sock.set_read_timeout(Some(Duration::from_millis(500)));
                 let mut buf = [0u8; 2048];
                 let mut last_beacon = 0u64;
+                let mut targets = init_targets;
 
                 while run_udp.load(Ordering::SeqCst) {
                     let t = now_ms();
@@ -403,6 +485,9 @@ impl LanState {
                             .lock()
                             .map(|g| g.display_name.clone())
                             .unwrap_or_else(|_| "LiteCord PC".to_string());
+                        if targets.len() <= 1 {
+                            targets = broadcast_targets(&detect_local_ipv4s());
+                        }
                         let beacon = LanBeacon {
                             app: "litecord-lan".to_string(),
                             id: my_id.clone(),
@@ -411,7 +496,10 @@ impl LanState {
                             ts: t,
                         };
                         if let Ok(bytes) = serde_json::to_vec(&beacon) {
-                            let _ = sock.send_to(&bytes, ("255.255.255.255", uport));
+                            for target in &targets {
+                                // Ignore single-interface broadcast errors so other NICs keep working
+                                let _ = sock.send_to(&bytes, (target.as_str(), uport));
+                            }
                         }
                     }
 
@@ -472,6 +560,7 @@ impl LanState {
             node_id: g.node_id.clone(),
             pin: g.pin.clone(),
             tcp_port: g.tcp_port,
+            local_ips: if g.local_ips.is_empty() { detect_local_ipv4s() } else { g.local_ips.clone() },
             peers,
             pending_pairs,
             messages: g.messages.clone(),
@@ -616,6 +705,7 @@ impl LanState {
                 let overflow = g.messages.len() - 200;
                 g.messages.drain(0..overflow);
             }
+            Self::persist_messages_locked(&g);
         }
         Ok(())
     }
@@ -661,6 +751,7 @@ impl LanState {
                 file_path: None,
                 at_ms: now_ms(),
             });
+            Self::persist_messages_locked(&g);
         }
         Ok(safe_name)
     }
@@ -985,8 +1076,21 @@ mod tests {
             .unwrap();
         assert_eq!(std::fs::read(&reply_path).unwrap(), b"reply payload");
 
+        // Verify local history persists across restart and clears cleanly
+        let a_restarted = LanState::new(base.join("a"));
+        assert!(!a_restarted.status().unwrap().messages.is_empty());
+        a_restarted.clear_messages().unwrap();
+        assert!(a_restarted.status().unwrap().messages.is_empty());
+
         a.stop();
         b.stop();
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn broadcast_targets_include_global_and_subnet() {
+        let targets = broadcast_targets(&["192.168.1.42".into(), "10.0.5.19".into(), "192.168.1.99".into()]);
+        assert_eq!(targets, vec!["255.255.255.255", "192.168.1.255", "10.0.5.255"]);
+        let _ = detect_local_ipv4s();
     }
 }

@@ -1,44 +1,57 @@
 // First-Run "Connect Your Own Server" Wizard (Bring Your Own Backend — 100% Open-Source & Self-Hostable).
 // 3 Clear Paths:
-//   1) Join a Friend's Server (1-Click Invite Code: litecord-cfg:...)
-//   2) Connect Your Own Supabase (URL + Public Anon Key, zero LiveKit secrets in client!)
-//   3) Use Offline / Local LAN Mode (Zero server / internet required)
-// Global button order: Reset/Cancel/Back LEFT · Test/Connect/Continue RIGHT.
+//   1) Friend Invite Code (plain litecord-cfg:... OR password-locked litecord-locked:...)
+//   2) Your Own Supabase (Full Private Instance + In-App SELF_HOST_GUIDE.md Modal)
+//   3) Offline / Local LAN Mode (No account or internet required)
+// Plus local Saved Servers Quick-Switcher!
+// Global button order: Reset/Cancel/Back/Remove LEFT · Test/Unlock/Connect/Save RIGHT.
 import { useState } from 'react';
 import {
   CheckCircle2,
-  ExternalLink,
+  Eye,
+  EyeOff,
   KeyRound,
+  Lock,
   Loader2,
   Server,
   ShieldCheck,
+  Trash2,
   WifiOff,
   XCircle,
 } from 'lucide-react';
 import { BrandMark } from '../../components/ui/BrandMark';
 import {
+  decodeLockedServerInviteCode,
   decodeServerInviteCode,
+  isLockedInviteCode,
+  listSavedServers,
+  removeSavedServer,
   saveServerConfig,
   setStandaloneOfflineMode,
   testServerConnection,
   validateServerConfig,
+  type SavedServerEntry,
   type ServerConfig,
 } from '../../lib/serverConfig';
 import { resetSupabaseClient } from '../../lib/supabase';
-import { openSafeUrl } from '../../lib/tauri';
+import { SelfHostGuideModal } from './SelfHostGuideModal';
 
 export interface ServerSetupWizardProps {
   onConnected: (config: ServerConfig) => void;
   onEnterOffline: () => void;
 }
 
-const SELF_HOST_GUIDE_URL = 'https://github.com/TahmidMirja/litecord/blob/main/SELF_HOST_GUIDE.md';
-
 export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWizardProps) {
   const [tab, setTab] = useState<'invite' | 'custom' | 'offline'>('invite');
+  const [guideOpen, setGuideOpen] = useState(false);
 
-  // Tab 1: 1-Click Friend Invite Code
+  // Saved Servers quick-switcher
+  const [savedServers, setSavedServers] = useState<SavedServerEntry[]>(() => listSavedServers());
+
+  // Tab 1: 1-Click Friend Invite Code (or Password-Locked Code)
   const [inviteCode, setInviteCode] = useState('');
+  const [passphrase, setPassphrase] = useState('');
+  const [showPassphrase, setShowPassphrase] = useState(false);
 
   // Tab 2: Custom Supabase
   const [serverName, setServerName] = useState('');
@@ -51,10 +64,12 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
   const [error, setError] = useState<string | null>(null);
   const [testOk, setTestOk] = useState<string | null>(null);
 
-  const decodedPreview = inviteCode.trim() ? decodeServerInviteCode(inviteCode) : null;
+  const locked = isLockedInviteCode(inviteCode);
+  const decodedPreview = inviteCode.trim() && !locked ? decodeServerInviteCode(inviteCode) : null;
 
   const resetForm = () => {
     setInviteCode('');
+    setPassphrase('');
     setServerName('');
     setSupabaseUrl('');
     setSupabaseAnonKey('');
@@ -62,16 +77,62 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
     setTestOk(null);
   };
 
+  const finalizeConnection = async (cfg: ServerConfig) => {
+    const saved = await saveServerConfig(cfg);
+    resetSupabaseClient();
+    setSavedServers(listSavedServers());
+    onConnected(saved);
+  };
+
+  const handleQuickConnectSaved = async (entry: SavedServerEntry) => {
+    setError(null);
+    setTestOk(null);
+    setTesting(true);
+    const check = await testServerConnection(entry.supabaseUrl, entry.supabaseAnonKey);
+    setTesting(false);
+    if (!check.ok) {
+      setError(check.error || 'Could not reach saved server.');
+      return;
+    }
+    setSaving(true);
+    try {
+      setTestOk(`Connected (${check.latencyMs} ms)!`);
+      await finalizeConnection(entry);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not switch to saved server.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemoveSaved = async (url: string) => {
+    const next = await removeSavedServer(url);
+    setSavedServers(next);
+  };
+
   const handleConnectInvite = async () => {
     setError(null);
     setTestOk(null);
-    const decoded = decodeServerInviteCode(inviteCode);
-    if (!decoded.ok) {
-      setError(decoded.error);
-      return;
+
+    let targetConfig: ServerConfig;
+    if (locked) {
+      const unlocked = await decodeLockedServerInviteCode(inviteCode, passphrase);
+      if (!unlocked.ok) {
+        setError(unlocked.error);
+        return;
+      }
+      targetConfig = unlocked.config;
+    } else {
+      const decoded = decodeServerInviteCode(inviteCode);
+      if (!decoded.ok) {
+        setError(decoded.error);
+        return;
+      }
+      targetConfig = decoded.config;
     }
+
     setTesting(true);
-    const check = await testServerConnection(decoded.config.supabaseUrl, decoded.config.supabaseAnonKey);
+    const check = await testServerConnection(targetConfig.supabaseUrl, targetConfig.supabaseAnonKey);
     setTesting(false);
     if (!check.ok) {
       setError(check.error || 'Could not reach server.');
@@ -79,9 +140,8 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
     }
     setSaving(true);
     try {
-      const saved = await saveServerConfig(decoded.config);
-      resetSupabaseClient();
-      onConnected(saved);
+      setTestOk(`Connected (${check.latencyMs} ms)!`);
+      await finalizeConnection(targetConfig);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save server config.');
     } finally {
@@ -96,7 +156,7 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
     const check = await testServerConnection(supabaseUrl, supabaseAnonKey);
     setTesting(false);
     if (check.ok) {
-      setTestOk(`Connected successfully (${check.latencyMs} ms)! Ready to continue.`);
+      setTestOk(`Connected (${check.latencyMs} ms)! Ready to save & sign up.`);
     } else {
       setError(check.error || 'Connection test failed.');
     }
@@ -122,9 +182,8 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
         setSaving(false);
         return;
       }
-      const saved = await saveServerConfig(validated.config);
-      resetSupabaseClient();
-      onConnected(saved);
+      setTestOk(`Connected (${check.latencyMs} ms)!`);
+      await finalizeConnection(validated.config);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save server config.');
     } finally {
@@ -144,7 +203,7 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
       <div
         role="dialog"
         aria-label="Connect Your LiteCord Server"
-        className="w-full max-w-[600px] rounded-[18px] p-6 space-y-5"
+        className="w-full max-w-[620px] rounded-[18px] p-6 space-y-5 my-auto"
         style={{
           backgroundColor: 'rgba(20, 23, 30, 0.92)',
           border: '1px solid rgba(255, 255, 255, 0.09)',
@@ -165,7 +224,62 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
           </div>
         </div>
 
-        {/* 3-Path Selector */}
+        {/* Saved Servers Quick-Switcher */}
+        {savedServers.length > 0 && (
+          <div
+            data-testid="saved-servers-list"
+            className="p-3 rounded-[12px] space-y-2"
+            style={{ backgroundColor: 'rgba(10, 12, 16, 0.6)', border: '1px solid rgba(255,255,255,0.08)' }}
+          >
+            <div className="text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: '#8A93A6' }}>
+              Saved Servers ({savedServers.length})
+            </div>
+            <div className="space-y-1.5 max-h-[120px] overflow-y-auto lc-scroll pr-1">
+              {savedServers.map((srv) => {
+                let host = srv.supabaseUrl;
+                try {
+                  host = new URL(srv.supabaseUrl).hostname;
+                } catch {}
+                return (
+                  <div
+                    key={srv.supabaseUrl}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px]"
+                    style={{ backgroundColor: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-semibold truncate">{srv.name}</div>
+                      <div className="mono-font text-[10.5px] truncate" style={{ color: '#7D8596' }}>{host}</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={testing || saving}
+                        onClick={() => void handleRemoveSaved(srv.supabaseUrl)}
+                        aria-label={`Remove ${srv.name}`}
+                        className="lc-press inline-flex items-center gap-1 h-7 px-2 rounded-[6px] text-[11px] font-medium cursor-pointer hover:bg-white/10"
+                        style={{ color: '#F87171', border: '1px solid rgba(218,55,60,0.28)' }}
+                      >
+                        <Trash2 size={11} />
+                        <span>Remove</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={testing || saving}
+                        onClick={() => void handleQuickConnectSaved(srv)}
+                        className="lc-press h-7 px-3 rounded-[6px] text-[11px] font-semibold cursor-pointer disabled:opacity-45"
+                        style={{ backgroundColor: 'var(--accent, #4F7DF3)', color: '#FFFFFF' }}
+                      >
+                        Connect
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 3-Path Selector with clear micro-copy */}
         <div
           role="tablist"
           aria-label="Setup method"
@@ -173,9 +287,24 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
           style={{ backgroundColor: 'rgba(10, 12, 16, 0.7)', border: '1px solid rgba(255,255,255,0.06)' }}
         >
           {([
-            { id: 'invite', label: 'Friend Invite Code', sub: '1-Click Join', icon: KeyRound },
-            { id: 'custom', label: 'Your Own Supabase', sub: 'Self-Host Free', icon: Server },
-            { id: 'offline', label: 'Offline / Local LAN', sub: 'No Server Needed', icon: WifiOff },
+            {
+              id: 'invite',
+              label: 'Friend Invite Code',
+              sub: '1-Click Join · Paste a friend or password-locked code → Login / Sign Up',
+              icon: KeyRound,
+            },
+            {
+              id: 'custom',
+              label: 'Your Own Supabase',
+              sub: 'Full Private Instance · Unlimited servers, accounts, voice & chat',
+              icon: Server,
+            },
+            {
+              id: 'offline',
+              label: 'Offline / Local LAN',
+              sub: 'No Account or Internet · Same Wi-Fi/hotspot 4-digit PIN chat & file drop',
+              icon: WifiOff,
+            },
           ] as const).map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -191,17 +320,17 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
                   setError(null);
                   setTestOk(null);
                 }}
-                className="lc-press px-3 py-2.5 rounded-[9px] text-left cursor-pointer transition-colors"
+                className="lc-press px-3 py-2.5 rounded-[9px] text-left cursor-pointer transition-colors flex flex-col gap-1"
                 style={{
                   backgroundColor: active ? 'rgba(79,125,243,0.16)' : 'transparent',
                   border: active ? '1px solid rgba(79,125,243,0.42)' : '1px solid transparent',
                 }}
               >
                 <div className="flex items-center gap-1.5 text-[12.5px] font-semibold" style={{ color: active ? '#EEF0F4' : '#B6BDCB' }}>
-                  <Icon size={14} style={{ color: active ? '#6D93F6' : '#7D8596' }} />
+                  <Icon size={14} style={{ color: active ? '#6D93F6' : '#7D8596' }} className="shrink-0" />
                   <span className="truncate">{item.label}</span>
                 </div>
-                <div className="text-[10.5px] mt-0.5 pl-5" style={{ color: '#7D8596' }}>{item.sub}</div>
+                <div className="text-[10.5px] leading-snug" style={{ color: '#8A93A6' }}>{item.sub}</div>
               </button>
             );
           })}
@@ -212,7 +341,7 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
           <div className="space-y-3.5">
             <div className="space-y-1.5">
               <label htmlFor="setup-invite-input" className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-                Paste 1-Click Server Setup Code
+                Paste 1-Click Server Setup Code <span style={{ color: '#7D8596' }}>(litecord-cfg:... or litecord-locked:...)</span>
               </label>
               <textarea
                 id="setup-invite-input"
@@ -224,7 +353,7 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
                   setError(null);
                   setTestOk(null);
                 }}
-                placeholder="litecord-cfg:eyJuYW1lIjoiTXkgU3F1YWQiLCJzdXBhYmFzZVVybCI6Imh0dHBzOi8vLi4uIn0"
+                placeholder="litecord-cfg:... or litecord-locked:..."
                 className="mono-font w-full px-3 py-2.5 rounded-[10px] text-[12px] resize-none focus:outline-none focus:border-[#4F7DF3]"
                 style={{
                   backgroundColor: 'rgba(10, 12, 16, 0.8)',
@@ -233,6 +362,50 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
                 }}
               />
             </div>
+
+            {/* Auto-revealed Passphrase field for litecord-locked: codes */}
+            {locked && (
+              <div
+                data-testid="locked-passphrase-box"
+                className="p-3 rounded-[10px] space-y-2"
+                style={{ backgroundColor: 'rgba(79,125,243,0.1)', border: '1px solid rgba(79,125,243,0.34)' }}
+              >
+                <div className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: '#93B4FF' }}>
+                  <Lock size={13} />
+                  <span>Password-Locked Server Code Detected (AES-GCM-256)</span>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showPassphrase ? 'text' : 'password'}
+                    data-testid="locked-passphrase-input"
+                    value={passphrase}
+                    onChange={(e) => {
+                      setPassphrase(e.target.value);
+                      setError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && passphrase.trim().length >= 4) void handleConnectInvite();
+                    }}
+                    placeholder="Enter passphrase to decrypt & connect…"
+                    className="w-full h-9 pl-3 pr-9 rounded-[8px] text-[12.5px] focus:outline-none focus:border-[#4F7DF3]"
+                    style={{
+                      backgroundColor: 'rgba(10, 12, 16, 0.85)',
+                      border: '1px solid rgba(255,255,255,0.14)',
+                      color: 'var(--text-primary)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassphrase((v) => !v)}
+                    aria-label={showPassphrase ? 'Hide passphrase' : 'Show passphrase'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded cursor-pointer hover:bg-white/10"
+                    style={{ color: '#9CA3B2' }}
+                  >
+                    {showPassphrase ? <EyeOff size={13} /> : <Eye size={13} />}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {decodedPreview && (
               decodedPreview.ok ? (
@@ -268,13 +441,13 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
               <button
                 type="button"
                 data-testid="setup-invite-connect"
-                disabled={testing || saving || !decodedPreview?.ok}
+                disabled={testing || saving || (locked ? passphrase.trim().length < 4 : !decodedPreview?.ok)}
                 onClick={() => void handleConnectInvite()}
                 className="lc-press inline-flex items-center gap-2 h-9 px-4 rounded-[9px] text-[12.5px] font-semibold cursor-pointer disabled:opacity-45"
                 style={{ backgroundColor: 'var(--accent, #4F7DF3)', color: '#FFFFFF' }}
               >
                 {(testing || saving) && <Loader2 size={14} className="animate-spin" />}
-                <span>Connect to Server</span>
+                <span>{locked ? 'Unlock & Connect' : 'Connect to Server'}</span>
               </button>
             </div>
           </div>
@@ -344,10 +517,11 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
                 <strong>LiveKit keys NEVER go in the desktop app.</strong> Put <code>LIVEKIT_URL</code>, <code>LIVEKIT_API_KEY</code>, and <code>LIVEKIT_API_SECRET</code> inside Supabase Edge Function Secrets.{' '}
                 <button
                   type="button"
-                  onClick={() => void openSafeUrl(SELF_HOST_GUIDE_URL)}
-                  className="inline-flex items-center gap-0.5 underline text-[#93B4FF] cursor-pointer"
+                  data-testid="open-self-host-guide"
+                  onClick={() => setGuideOpen(true)}
+                  className="inline-flex items-center gap-0.5 underline text-[#93B4FF] hover:text-white cursor-pointer font-medium"
                 >
-                  SELF_HOST_GUIDE.md <ExternalLink size={10} />
+                  SELF_HOST_GUIDE.md
                 </button>
               </span>
             </div>
@@ -398,10 +572,10 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
                 Jump straight into LiteCord&apos;s built-in Offline Workspace:
               </p>
               <ul className="text-[12px] space-y-1 pl-4 list-disc" style={{ color: '#B6BDCB' }}>
-                <li><strong>Local LAN Mode</strong> — Discover PCs on the same Wi-Fi/hotspot with 4-digit PIN chat &amp; 25 MB file drop</li>
-                <li><strong>Whiteboard Studio</strong> — Infinite canvas, shapes, sticky notes &amp; PNG/SVG export</li>
+                <li><strong>Local LAN Mode</strong> — Same Wi-Fi/hotspot 4-digit PIN chat &amp; 25 MB file drop</li>
+                <li><strong>Whiteboard Studio</strong> — Infinite canvas, auto-saved locally, PNG/SVG/JSON export</li>
                 <li><strong>Offline Scratchpad Notes</strong> — Markdown &amp; Bangla/English auto-saved locally</li>
-                <li><strong>Mini-Games &amp; Pomodoro</strong> — Typing Test (EN/BN), 2048, Tic-Tac-Toe AI &amp; Focus Timer</li>
+                <li><strong>Mini-Games &amp; Focus</strong> — Typing Test (EN/BN), 2048, Tic-Tac-Toe AI &amp; persistent scores</li>
               </ul>
             </div>
 
@@ -445,6 +619,8 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
           </div>
         )}
       </div>
+
+      {guideOpen && <SelfHostGuideModal onClose={() => setGuideOpen(false)} />}
     </div>
   );
 }

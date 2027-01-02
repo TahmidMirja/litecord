@@ -1,8 +1,8 @@
-// Lazy-loaded Local LAN Mode (Opt-In OFF by default · Mandatory 4-Digit Pairing PIN · Sanitized File Drop)
-// Backed by async Rust UDP broadcast discovery + TCP framed sessions (0 internet required, 0 idle overhead).
-import { useEffect, useState } from 'react';
+// Lazy-loaded Local LAN Mode (Opt-In OFF by default · 4-Digit Pairing PIN + 256-bit Session Token · Sanitized File Drop)
+// Backed by async Rust UDP multi-subnet broadcast discovery + TCP framed sessions (0 internet required, 0 idle overhead).
+import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { ShieldCheck, Upload, Wifi, WifiOff, X } from 'lucide-react';
+import { Check, Copy, FolderOpen, RefreshCw, ShieldCheck, Trash2, Upload, Wifi, WifiOff, X } from 'lucide-react';
 import { sanitizeLanFilename } from '../../lib/safeCalc';
 import { isTauri } from '../../lib/tauri';
 import { useAppStore } from '../../stores/useAppStore';
@@ -39,11 +39,14 @@ interface LanStatusSnapshot {
   node_id: string;
   pin?: string;
   tcp_port: number;
+  local_ips?: string[];
   peers: LanPeer[];
   pending_pairs: LanPendingPair[];
   messages: LanChatEvent[];
   drops_dir: string;
 }
+
+const WEB_LAN_HISTORY_KEY = 'lc.lanHistory.web.v1';
 
 export default function LanModeModal({ onClose }: { onClose: () => void }) {
   const addToast = useAppStore((s) => s.addToast);
@@ -55,34 +58,55 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
   const [enteredPin, setEnteredPin] = useState('');
   const [manualHost, setManualHost] = useState('');
   const [tcpPort, setTcpPort] = useState<number>(47892);
+  const [localIps, setLocalIps] = useState<string[]>([]);
+  const [ipCopied, setIpCopied] = useState(false);
   const [peers, setPeers] = useState<LanPeer[]>([]);
   const [pendingPairs, setPendingPairs] = useState<LanPendingPair[]>([]);
   const [selectedPeer, setSelectedPeer] = useState<LanPeer | null>(null);
   const [chatText, setChatText] = useState('');
-  const [messages, setMessages] = useState<LanChatEvent[]>([]);
+  const [messages, setMessages] = useState<LanChatEvent[]>(() => {
+    if (isTauri) return [];
+    try {
+      const raw = localStorage.getItem(WEB_LAN_HISTORY_KEY);
+      return raw ? (JSON.parse(raw) as LanChatEvent[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  // Hydrate live daemon state on mount so closing/reopening the modal keeps active LAN sessions
+  const primaryIp = localIps[0] || '';
+
+  const applySnapshot = useCallback((snap: LanStatusSnapshot) => {
+    setTcpPort(snap.tcp_port || 47892);
+    if (Array.isArray(snap.local_ips)) setLocalIps(snap.local_ips);
+    setPeers(snap.peers);
+    setPendingPairs(snap.pending_pairs);
+    setMessages(snap.messages);
+    if (snap.pin && snap.pin.length === 4) setPin(snap.pin);
+    setSelectedPeer((prev) => prev ?? snap.peers.find((p) => p.paired) ?? null);
+  }, []);
+
+  // Hydrate live daemon state & detected local IPv4 on mount
   useEffect(() => {
     if (!isTauri) return;
     let cancelled = false;
     void invoke<LanStatusSnapshot>('lan_status')
       .then((snap) => {
-        if (cancelled || !snap.running) return;
-        setEnabled(true);
-        if (snap.pin && snap.pin.length === 4) setPin(snap.pin);
-        setTcpPort(snap.tcp_port);
-        setPeers(snap.peers);
-        setPendingPairs(snap.pending_pairs);
-        setMessages(snap.messages);
-        const paired = snap.peers.find((p) => p.paired);
-        if (paired) setSelectedPeer(paired);
+        if (cancelled) return;
+        if (Array.isArray(snap.local_ips)) setLocalIps(snap.local_ips);
+        if (snap.messages?.length) setMessages(snap.messages);
+        if (snap.running) {
+          setEnabled(true);
+          applySnapshot(snap);
+        }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [applySnapshot]);
 
   // Poll Rust LAN state ONLY while modal is open & LAN discovery is explicitly enabled
   useEffect(() => {
@@ -91,15 +115,7 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
     const poll = async () => {
       try {
         const snap = await invoke<LanStatusSnapshot>('lan_status');
-        if (cancelled) return;
-        setTcpPort(snap.tcp_port);
-        setPeers(snap.peers);
-        setPendingPairs(snap.pending_pairs);
-        setMessages(snap.messages);
-        if (!selectedPeer) {
-          const paired = snap.peers.find((p) => p.paired);
-          if (paired) setSelectedPeer(paired);
-        }
+        if (!cancelled) applySnapshot(snap);
       } catch {}
     };
     void poll();
@@ -108,7 +124,68 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
       cancelled = true;
       window.clearInterval(t);
     };
-  }, [enabled, selectedPeer]);
+  }, [applySnapshot, enabled]);
+
+  // Web preview fallback persistence
+  useEffect(() => {
+    if (isTauri) return;
+    try {
+      localStorage.setItem(WEB_LAN_HISTORY_KEY, JSON.stringify(messages.slice(-200)));
+    } catch {}
+  }, [messages]);
+
+  const handleCopyLocalIp = async () => {
+    if (!primaryIp) return;
+    try {
+      await navigator.clipboard.writeText(`${primaryIp}:${tcpPort}`);
+      setIpCopied(true);
+      addToast(`Copied ${primaryIp}:${tcpPort}`);
+      window.setTimeout(() => setIpCopied(false), 1800);
+    } catch {
+      addToast('Could not copy local IP.');
+    }
+  };
+
+  const handleRefreshPeers = async () => {
+    if (!isTauri) {
+      addToast('Live peer refresh requires the desktop app.');
+      return;
+    }
+    setRefreshing(true);
+    try {
+      const snap = await invoke<LanStatusSnapshot>('lan_status');
+      applySnapshot(snap);
+      addToast(`Refreshed (${snap.peers.length} peer${snap.peers.length === 1 ? '' : 's'} nearby)`);
+    } catch {} finally {
+      window.setTimeout(() => setRefreshing(false), 300);
+    }
+  };
+
+  const handleOpenDropsDir = async () => {
+    if (!isTauri) {
+      addToast('Saved files folder is available in the LiteCord desktop app.');
+      return;
+    }
+    try {
+      await invoke<string>('lan_open_drops_dir');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not open folder.');
+    }
+  };
+
+  const handleClearHistory = async () => {
+    if (isTauri) {
+      try {
+        await invoke('lan_clear_messages');
+      } catch {}
+    } else {
+      try {
+        localStorage.removeItem(WEB_LAN_HISTORY_KEY);
+      } catch {}
+    }
+    setMessages([]);
+    addToast('LAN chat history cleared');
+  };
 
   const handleToggle = async () => {
     const next = !enabled;
@@ -117,8 +194,8 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
       try {
         if (next) {
           const snap = await invoke<LanStatusSnapshot>('lan_start', { displayName, pin });
-          setTcpPort(snap.tcp_port);
           setEnabled(true);
+          applySnapshot(snap);
           addToast(`LAN Discovery enabled on port ${snap.tcp_port} · PIN ${pin}`);
         } else {
           await invoke('lan_stop');
@@ -126,7 +203,6 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
           setPeers([]);
           setPendingPairs([]);
           setSelectedPeer(null);
-          setMessages([]);
           addToast('LAN Mode turned off');
         }
       } catch (err) {
@@ -140,7 +216,6 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
     if (!next) {
       setSelectedPeer(null);
       setPendingPairs([]);
-      setMessages([]);
     }
     addToast(next ? `LAN Mode enabled (desktop app required for live UDP/TCP) · PIN ${pin}` : 'LAN Mode turned off');
   };
@@ -170,7 +245,7 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
     try {
       await invoke('lan_respond_pair', { reqId, allow });
       setPendingPairs((prev) => prev.filter((p) => p.req_id !== reqId));
-      addToast(allow ? 'Peer allowed — ready for LAN chat & file drop' : 'Pairing request declined');
+      addToast(allow ? 'Peer allowed — ready for 2-way LAN chat & file drop' : 'Pairing request declined');
     } catch (err) {
       addToast(err instanceof Error ? err.message : String(err));
     }
@@ -236,27 +311,67 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
       <div
         role="dialog"
         aria-label="Local LAN Mode"
-        className="lc-pop-in w-full max-w-[540px] rounded-[14px] flex flex-col overflow-hidden"
+        className="lc-pop-in w-full max-w-[560px] rounded-[14px] flex flex-col overflow-hidden"
         style={{ backgroundColor: 'var(--surface-2)', border: '1px solid var(--border-strong)', boxShadow: 'var(--shadow-popover)' }}
       >
         <div className="px-4 py-3 flex items-center justify-between gap-2" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             {enabled ? <Wifi size={16} style={{ color: 'var(--status-online)' }} /> : <WifiOff size={16} style={{ color: 'var(--text-muted)' }} />}
-            <h2 className="text-[14.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>Local LAN Mode</h2>
-            <span className="text-[10.5px] px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--surface-1)', color: 'var(--text-muted)' }}>
+            <h2 className="text-[14.5px] font-semibold truncate" style={{ color: 'var(--text-primary)' }}>Local LAN Mode</h2>
+            <span className="text-[10.5px] px-2 py-0.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--surface-1)', color: 'var(--text-muted)' }}>
               Same Wi-Fi · No Internet
             </span>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close LAN Mode" className="w-7 h-7 rounded-[7px] flex items-center justify-center hover:bg-[var(--surface-4)] cursor-pointer"><X size={15} /></button>
+          <button type="button" onClick={onClose} aria-label="Close LAN Mode" className="w-7 h-7 rounded-[7px] flex items-center justify-center hover:bg-[var(--surface-4)] cursor-pointer shrink-0"><X size={15} /></button>
         </div>
 
-        <div className="p-4 space-y-3.5 max-h-[80vh] overflow-y-auto lc-scroll">
+        <div className="p-4 space-y-3 max-h-[80vh] overflow-y-auto lc-scroll">
+          {/* Local IPv4 + Port Banner */}
+          <div
+            data-testid="lan-local-ip-banner"
+            className="px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-[12px]"
+            style={{ backgroundColor: 'var(--surface-0)', border: '1px solid var(--border-subtle)' }}
+          >
+            <div className="min-w-0">
+              <span style={{ color: 'var(--text-muted)' }}>Your Local IP: </span>
+              <span className="mono-font font-semibold" style={{ color: 'var(--text-primary)' }}>
+                {primaryIp ? `${primaryIp}:${tcpPort}` : `Detecting on desktop app (port ${tcpPort})`}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {primaryIp && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyLocalIp()}
+                  className="lc-press inline-flex items-center gap-1 h-7 px-2.5 rounded-[7px] text-[11px] font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                >
+                  {ipCopied ? <Check size={11} /> : <Copy size={11} />}
+                  <span>{ipCopied ? 'Copied' : 'Copy Local IP'}</span>
+                </button>
+              )}
+              {enabled && (
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshPeers()}
+                  aria-label="Refresh Peers"
+                  title="Refresh Peers"
+                  className="lc-press inline-flex items-center gap-1 h-7 px-2 rounded-[7px] text-[11px] font-medium cursor-pointer hover:bg-white/10"
+                  style={{ backgroundColor: 'var(--surface-3)', color: 'var(--text-secondary)' }}
+                >
+                  <RefreshCw size={11} className={refreshing ? 'animate-spin' : ''} />
+                  <span>Refresh Peers</span>
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="flex items-center justify-between gap-3 p-3 rounded-[10px]" style={{ backgroundColor: 'var(--surface-1)', border: '1px solid var(--border-subtle)' }}>
             <div className="space-y-0.5">
               <div className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>Opt-in LAN Discovery</div>
               <div className="text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
                 {enabled
-                  ? `UDP beacon active · TCP port ${tcpPort}. Share your PIN with a peer to pair (2-way session token auto-exchanged).`
+                  ? `Multi-subnet UDP beacon active · TCP port ${tcpPort}. Share your PIN to pair (2-way session token auto-exchanged).`
                   : 'OFF by default. Requires 4-digit pairing PIN + explicit Allow before any chat or file drop.'}
               </div>
             </div>
@@ -344,9 +459,26 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
                         border: '1px solid var(--border-subtle)',
                       }}
                     >
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>{peer.name}</div>
-                        <div className="text-[11px] mono-font" style={{ color: 'var(--text-muted)' }}>{peer.ip}:{peer.port}</div>
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: peer.paired ? '#4ADE80' : '#FBBF24' }}
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[12.5px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                            <span className="truncate">{peer.name}</span>
+                            <span
+                              className="text-[9.5px] px-1.5 py-0.5 rounded-full font-semibold shrink-0"
+                              style={{
+                                backgroundColor: peer.paired ? 'rgba(35,165,89,0.18)' : 'rgba(229,160,48,0.16)',
+                                color: peer.paired ? '#4ADE80' : '#FBBF24',
+                              }}
+                            >
+                              {peer.paired ? 'Paired' : 'Nearby'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] mono-font" style={{ color: 'var(--text-muted)' }}>{peer.ip}:{peer.port}</div>
+                        </div>
                       </div>
                       {peer.paired ? (
                         <button
@@ -407,12 +539,36 @@ export default function LanModeModal({ onClose }: { onClose: () => void }) {
                   </div>
                 </div>
               )}
-
-              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                Files are strictly sanitized (no path traversal) and capped at 25 MB inside app-data `lan_drops/`. Incoming requests show Decline LEFT / Allow RIGHT.
-              </p>
             </div>
           )}
+
+          {/* Windows Firewall Helper Tip */}
+          <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
+            First time on Windows? Click <strong>Allow access</strong> on Private networks so others on your Wi-Fi can see you. Files are strictly sanitized (0 path traversal, max 25 MB).
+          </p>
+
+          {/* Footer — Clear History LEFT · Open Saved Files Folder RIGHT */}
+          <div className="flex items-center justify-between gap-2 pt-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+            <button
+              type="button"
+              disabled={messages.length === 0}
+              onClick={() => void handleClearHistory()}
+              className="lc-press inline-flex items-center gap-1.5 h-8 px-3 rounded-[8px] text-[11.5px] font-medium cursor-pointer disabled:opacity-40 hover:bg-white/5"
+              style={{ color: '#F87171', border: '1px solid rgba(218,55,60,0.28)' }}
+            >
+              <Trash2 size={12} />
+              <span>Clear History</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleOpenDropsDir()}
+              className="lc-press inline-flex items-center gap-1.5 h-8 px-3.5 rounded-[8px] text-[11.5px] font-semibold cursor-pointer"
+              style={{ backgroundColor: 'var(--surface-3)', color: 'var(--text-primary)', border: '1px solid var(--border-default)' }}
+            >
+              <FolderOpen size={13} />
+              <span>Open Saved Files Folder</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -29,10 +29,14 @@ interface QualityMeta {
 }
 
 function classifyQuality(pingMs: number | null, packetLoss: number | null): QualityMeta {
-  if (pingMs === null) {
+  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (isOffline) {
+    return { label: 'Offline', color: 'var(--status-dnd)', bars: 0 };
+  }
+  if (pingMs === null || !Number.isFinite(pingMs) || pingMs <= 0) {
     return { label: 'Measuring', color: 'var(--text-muted)', bars: 0 };
   }
-  const loss = packetLoss ?? 0;
+  const loss = packetLoss !== null && Number.isFinite(packetLoss) ? packetLoss : 0;
   if (pingMs < 60 && loss < 1) {
     return { label: 'Excellent', color: 'var(--status-online)', bars: 4 };
   }
@@ -83,7 +87,8 @@ export function ConnectionQualityPopover({
   const setLowDataVoice = useVoiceStore((s) => s.setLowDataVoice);
   const storeConnLabel = useAppStore((s) => s.callConnectionLabel);
 
-  const pingMs = pingProp !== undefined ? pingProp : rtcStats.rttMs;
+  const rawPing = pingProp !== undefined ? pingProp : rtcStats.rttMs;
+  const pingMs = rawPing !== null && Number.isFinite(rawPing) && rawPing > 0 ? Math.round(rawPing) : null;
   const jitterMs = jitterProp !== undefined ? jitterProp : rtcStats.jitterMs;
   const packetLoss = lossProp !== undefined ? lossProp : rtcStats.packetLossPct;
   const audioCodec = audioCodecProp ?? rtcStats.codec ?? '—';
