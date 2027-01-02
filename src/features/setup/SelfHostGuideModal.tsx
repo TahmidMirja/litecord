@@ -20,7 +20,7 @@ import { openSafeUrl } from '../../lib/tauri';
 
 const FULL_GUIDE_URL = 'https://github.com/TahmidMirja/litecord/blob/main/SELF_HOST_GUIDE.md';
 const SETUP_VIDEO_URL =
-  'https://github.com/TahmidMirja/litecord/releases/download/v1.4.1/LiteCord-v1.4.1-Setup-Walkthrough.mp4';
+  'https://github.com/TahmidMirja/litecord/releases/download/v1.4.2/LiteCord-v1.4.1-Setup-Walkthrough.mp4';
 
 type GuideTab = 'admin' | 'friend' | 'lan' | 'troubleshoot';
 
@@ -97,8 +97,8 @@ const TROUBLE_ITEMS: Array<{ q: string; a: string; tip?: string }> = [
     a: 'Make sure both PCs are connected to the exact same Wi-Fi router or phone hotspot. On the first launch, allow Windows Defender Firewall on "Private networks". If your router isolates Wi-Fi clients (AP Isolation), click "Copy Local IP" (e.g. 192.168.1.14:47892) and paste it into Direct IP Connect.',
   },
   {
-    q: '"service_role key blocked" security error',
-    a: 'LiteCord strictly blocks privileged backend keys inside the desktop app. Go back to Supabase → Project Settings → API and copy the public "anon / public" key instead (never service_role or sb_secret_).',
+    q: '"That is a Secret / service_role key!" security error',
+    a: 'LiteCord strictly blocks privileged keys inside the desktop app. Click the top "Connect" button in Supabase — OR go to Project Settings (gear) → CONFIGURATION → API Keys — and copy your Publishable key (starts with sb_publishable_...). Never copy Secret keys (sb_secret_...) or legacy service_role keys.',
   },
   {
     q: 'Voice call or 1080p60 screen share fails to connect',
@@ -228,12 +228,20 @@ export function SelfHostGuideModal({ onClose }: { onClose: () => void }) {
               <div className="p-3.5 rounded-[12px] space-y-2" style={{ backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
                 <div className="flex items-center gap-2 text-[13px] font-semibold">
                   <span className="w-5 h-5 rounded-[6px] inline-flex items-center justify-center text-[11px] font-bold" style={{ backgroundColor: 'rgba(79,125,243,0.2)', color: '#6D93F6' }}>3</span>
-                  <span>Copy Your 2 Public Keys (URL + Anon Key)</span>
+                  <span>Copy Your Project URL &amp; Publishable Key</span>
                 </div>
-                <ClickPath steps={['Project Settings (gear)', 'API', 'Project URL + anon public']} />
+                <div className="space-y-1">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.04em]" style={{ color: '#4ADE80' }}>Fastest Way (Gets Both in 1 Place)</div>
+                  <ClickPath steps={['Top bar: Connect', 'App Frameworks (React / Vite)', 'Project URL + sb_publishable_...']} />
+                </div>
+                <div className="space-y-1 pt-0.5">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.04em]" style={{ color: '#9CA3B2' }}>Manual Settings Way</div>
+                  <ClickPath steps={['Settings (gear)', 'CONFIGURATION → API Keys', 'sb_publishable_...']} />
+                  <ClickPath steps={['Settings (gear)', 'INTEGRATIONS → Data API', 'Project URL']} />
+                </div>
                 <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[11px]" style={{ backgroundColor: 'rgba(218,55,60,0.12)', border: '1px solid rgba(218,55,60,0.28)', color: '#FCA5A5' }}>
                   <ShieldCheck size={13} className="shrink-0" />
-                  <span><strong>NEVER copy</strong> the <code>service_role</code> secret key — only use the public <code>anon</code> key!</span>
+                  <span><strong>NEVER copy</strong> <code>sb_secret_...</code> or legacy <code>service_role</code> keys — only use your <code>sb_publishable_...</code> key (or legacy <code>anon</code> key)!</span>
                 </div>
               </div>
 
@@ -275,7 +283,7 @@ export function SelfHostGuideModal({ onClose }: { onClose: () => void }) {
                   <span>Join Your Squad in 30 Seconds — Zero Coding</span>
                 </div>
                 <ol className="text-[12px] leading-relaxed pl-5 list-decimal space-y-2" style={{ color: '#C2C9D6' }}>
-                  <li>Download &amp; install <strong>LiteCord_1.4.1_x64-setup.exe</strong> from GitHub Releases. (If Windows SmartScreen appears, click <em>More info → Run anyway</em>.)</li>
+                  <li>Download &amp; install <strong>LiteCord_1.4.2_x64-setup.exe</strong> from GitHub Releases. (If Windows SmartScreen appears, click <em>More info → Run anyway</em>.)</li>
                   <li>Stay on the <strong>Friend Invite Code</strong> tab and paste your admin’s <code className="mono-font text-[11px]">litecord-cfg:...</code> code.</li>
                   <li>If the code starts with <code className="mono-font text-[11px]">litecord-locked:...</code>, an extra <strong>Passphrase</strong> box automatically appears — type the passphrase to unlock (AES-GCM-256).</li>
                   <li>Click <strong>Connect to Server</strong> → Sign Up / Log In → join your friend’s server invite code and start chatting &amp; calling!</li>

@@ -43,14 +43,17 @@ describe('BYOB serverConfig, Locked Invite Codes & Saved Servers', () => {
     expect(normalizeSupabaseUrl('not-a-url')).toBeNull();
   });
 
-  it('blocks service_role JWTs and sb_secret_ keys strictly', () => {
+  it('blocks service_role JWTs and sb_secret_ keys and accepts sb_publishable_ keys', () => {
     const res1 = validateServerConfig({
       name: 'Evil',
       supabaseUrl: 'https://demo-proj.supabase.co',
       supabaseAnonKey: makeFakeJwt('service_role'),
     });
     expect(res1.ok).toBe(false);
-    if (!res1.ok) expect(res1.error).toContain('service_role');
+    if (!res1.ok) {
+      expect(res1.error).toContain('Secret / service_role key');
+      expect(res1.error).toContain('sb_publishable_');
+    }
 
     const res2 = validateServerConfig({
       name: 'Evil',
@@ -58,7 +61,37 @@ describe('BYOB serverConfig, Locked Invite Codes & Saved Servers', () => {
       supabaseAnonKey: ['sb', 'secret', 'fake_placeholder_value_12345678'].join('_'),
     });
     expect(res2.ok).toBe(false);
-    if (!res2.ok) expect(res2.error).toContain('sb_secret_');
+    if (!res2.ok) {
+      expect(res2.error).toContain('Secret / service_role key');
+      expect(res2.error).toContain('sb_publishable_');
+    }
+
+    const pubKey = ['sb', 'publishable', 'demo_public_key_placeholder_1234'].join('_');
+    const res3 = validateServerConfig({
+      name: 'Modern Squad',
+      supabaseUrl: 'https://modern-squad.supabase.co/',
+      supabaseAnonKey: pubKey,
+    });
+    expect(res3.ok).toBe(true);
+    if (res3.ok) {
+      expect(res3.config.supabaseUrl).toBe('https://modern-squad.supabase.co');
+      expect(res3.config.supabaseAnonKey).toBe(pubKey);
+    }
+  });
+
+  it('sends sb_publishable_ key strictly in apikey header (never Authorization Bearer) during health check', async () => {
+    const pubKey = ['sb', 'publishable', 'health_check_demo_key_123456'].join('_');
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response('{"status":"ok"}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await testServerConnection('https://modern-squad.supabase.co', pubKey);
+    expect(res.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(headers.apikey).toBe(pubKey);
+    expect(headers.Authorization).toBeUndefined();
+    expect(headers.authorization).toBeUndefined();
   });
 
   it('encodes & decodes litecord-cfg invite codes cleanly', () => {
@@ -211,7 +244,7 @@ describe('BYOB serverConfig, Locked Invite Codes & Saved Servers', () => {
     fetchMock.mockResolvedValueOnce(new Response('unauthorized', { status: 401 }));
     const badKey = await testServerConnection('https://demo.supabase.co', anonKey);
     expect(badKey.ok).toBe(false);
-    expect(badKey.error).toContain('Anon Key');
+    expect(badKey.error).toContain('Publishable key');
 
     // 4. Timeout AbortError
     fetchMock.mockRejectedValueOnce(Object.assign(new Error('aborted'), { name: 'AbortError' }));

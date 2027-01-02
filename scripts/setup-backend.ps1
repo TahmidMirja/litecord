@@ -1,4 +1,4 @@
-﻿# LiteCord v1.4.0 — 1-Command Backend Deploy Script (Windows PowerShell)
+﻿# LiteCord v1.4.2 — 1-Command Backend Deploy Script (Windows PowerShell)
 # Deploys the complete LiteCord database schema, Storage buckets, RLS policies,
 # LiveKit Edge Function secrets, and all 3 Edge Functions to YOUR own free Supabase project.
 # Prints a ready-to-paste 1-Click Friend Server Invite Code (`litecord-cfg:...`) at the end!
@@ -25,11 +25,14 @@ if ($projectRef -notmatch '^[a-z0-9]{15,30}$') {
 }
 
 $supabaseUrl = "https://$projectRef.supabase.co"
-$anonKey = (Read-Host "Supabase PUBLIC Anon Key (NEVER paste service_role!)").Trim()
-if ([string]::IsNullOrWhiteSpace($anonKey) -or $anonKey.Length -lt 20 -or $anonKey -match '\s' -or $anonKey.StartsWith("sb_secret_")) {
-  Write-Error "Enter a valid PUBLIC anon / publishable key (never service_role or sb_secret_!)."
+$anonKey = (Read-Host "Supabase Publishable Key (sb_publishable_...) or Legacy Anon Key (NEVER sb_secret_/service_role!)").Trim()
+if ([string]::IsNullOrWhiteSpace($anonKey) -or $anonKey.Length -lt 20 -or $anonKey -match '\s') {
+  Write-Error "Enter a valid Supabase Publishable Key (sb_publishable_...) or Legacy Anon Key."
 }
-# Reject service_role JWTs before printing or embedding
+if ($anonKey.StartsWith("sb_secret_")) {
+  Write-Error "That is a Secret / service_role key! Copy your Publishable key (sb_publishable_...) instead."
+}
+# Reject legacy service_role JWTs before printing or embedding
 $jwtParts = $anonKey.Split('.')
 if ($jwtParts.Length -eq 3) {
   try {
@@ -37,10 +40,10 @@ if ($jwtParts.Length -eq 3) {
     while ($b64.Length % 4 -ne 0) { $b64 += '=' }
     $jwtJson = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) | ConvertFrom-Json
     if ($jwtJson.role -eq 'service_role') {
-      Write-Error "SECURITY BLOCK: You pasted a service_role JWT! Use ONLY the public anon / publishable key."
+      Write-Error "That is a Secret / service_role key! Copy your Publishable key (sb_publishable_...) instead."
     }
   } catch {
-    if ($_.Exception.Message -like 'SECURITY BLOCK*') { throw }
+    if ($_.Exception.Message -like 'That is a Secret*') { throw }
   }
 }
 
@@ -71,7 +74,7 @@ supabase functions deploy livekit-token
 supabase functions deploy livekit-mod
 supabase functions deploy webhook --no-verify-jwt
 
-# Build 1-Click Friend Invite Code (strictly ONLY name + supabaseUrl + public anon key!)
+# Build 1-Click Friend Invite Code (strictly ONLY name + supabaseUrl + Publishable key!)
 $payloadJson = (@{
   name = $serverName.Trim()
   supabaseUrl = $supabaseUrl
@@ -90,5 +93,5 @@ Write-Host "Paste this 1-Click Friend Invite Code into LiteCord -> Join a Friend
 Write-Host ""
 Write-Host $inviteCode -ForegroundColor White
 Write-Host ""
-Write-Host "(Contains ONLY server name, public URL & public anon key — ZERO LiveKit secrets.)" -ForegroundColor DarkGray
+Write-Host "(Contains ONLY server name, Project URL & Publishable key — ZERO Secret/LiveKit keys.)" -ForegroundColor DarkGray
 Write-Host ""

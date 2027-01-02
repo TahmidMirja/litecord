@@ -53,7 +53,7 @@ export function ServerConnectionCard({ compact = false }: { compact?: boolean })
       } else {
         code = encodeServerInviteCode(cfg);
         await navigator.clipboard.writeText(code);
-        addToast('Copied 1-Click Friend Invite Code (URL + public Anon Key only)!');
+        addToast('Copied 1-Click Friend Invite Code (URL + Publishable Key only)!');
       }
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
@@ -165,7 +165,7 @@ export function ServerConnectionCard({ compact = false }: { compact?: boolean })
       </div>
 
       <p className="text-[11.5px] leading-snug" style={{ color: 'var(--text-secondary)' }}>
-        Share a <strong>1-Click Friend Invite Code</strong> for instant joining, or toggle <strong>Protect with Passphrase</strong> to create an encrypted personal backup code (AES-GCM-256). Never includes LiveKit or service_role secrets.
+        Share a <strong>1-Click Friend Invite Code</strong> for instant joining, or toggle <strong>Protect with Passphrase</strong> to create an encrypted personal backup code (AES-GCM-256). Never includes Secret, service_role, or LiveKit keys.
       </p>
 
       {/* Passphrase Lock Toggle */}

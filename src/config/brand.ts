@@ -1,6 +1,6 @@
 export const BRAND = {
   name: 'LiteCord',
-  version: '1.4.1',
+  version: '1.4.2',
   tagline: 'Calm, ultra-light native voice, video & chat',
   regionLabel: 'IN-MUM',
   regionFull: 'India · Mumbai (ap-south-1)',
