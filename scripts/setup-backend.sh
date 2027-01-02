@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LiteCord v1.4.0 — 1-Command Backend Deploy Script (macOS / Linux)
+# LiteCord v1.4.2 — 1-Command Backend Deploy Script (macOS / Linux)
 # Deploys schema, Storage buckets, RLS policies, LiveKit secrets, and all Edge Functions
 # to YOUR own free Supabase project, then prints a ready-to-paste 1-Click Invite Code.
 set -euo pipefail
@@ -26,10 +26,14 @@ if [[ ! "$PROJECT_REF" =~ ^[a-z0-9]{15,30}$ ]]; then
 fi
 SUPABASE_URL="https://${PROJECT_REF}.supabase.co"
 
-read -r -p "Supabase PUBLIC Anon Key (NEVER paste service_role!): " ANON_KEY
+read -r -p "Supabase Publishable Key (sb_publishable_...) or Legacy Anon Key (NEVER sb_secret_/service_role!): " ANON_KEY
 ANON_KEY="${ANON_KEY//[[:space:]]/}"
-if [[ -z "$ANON_KEY" || ${#ANON_KEY} -lt 20 || "$ANON_KEY" == sb_secret_* ]]; then
-  echo "Error: Enter a valid PUBLIC anon / publishable key (never service_role or sb_secret_!)." >&2
+if [[ -z "$ANON_KEY" || ${#ANON_KEY} -lt 20 ]]; then
+  echo "Error: Enter a valid Supabase Publishable Key (sb_publishable_...) or Legacy Anon Key." >&2
+  exit 1
+fi
+if [[ "$ANON_KEY" == sb_secret_* ]]; then
+  echo "That is a Secret / service_role key! Copy your Publishable key (sb_publishable_...) instead." >&2
   exit 1
 fi
 ANON_KEY="$ANON_KEY" python3 - <<'PY'
@@ -41,7 +45,7 @@ if len(parts) == 3:
         p += "=" * ((4 - len(p) % 4) % 4)
         data = json.loads(base64.b64decode(p).decode("utf-8"))
         if data.get("role") == "service_role":
-            print("SECURITY BLOCK: You pasted a service_role JWT! Use ONLY the public anon key.", file=sys.stderr)
+            print("That is a Secret / service_role key! Copy your Publishable key (sb_publishable_...) instead.", file=sys.stderr)
             sys.exit(1)
     except Exception:
         pass
@@ -95,4 +99,4 @@ echo "Paste this 1-Click Friend Invite Code into LiteCord:"
 echo ""
 echo "${INVITE_CODE}"
 echo ""
-echo "(Contains ONLY server name, public URL & public anon key — ZERO LiveKit secrets.)"
+echo "(Contains ONLY server name, Project URL & Publishable key — ZERO Secret/LiveKit keys.)"

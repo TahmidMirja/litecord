@@ -127,21 +127,15 @@ export function validateServerConfig(raw: Partial<ServerConfig>): {
   if (!anonKey || anonKey.length < 20 || /\s/.test(anonKey)) {
     return {
       ok: false,
-      error: 'Enter a valid public Supabase Anon Key (publishable client key).',
+      error: 'Enter a valid Supabase Publishable Key (sb_publishable_...) or Legacy Anon Key.',
     };
   }
-  // Reject privileged service_role keys immediately!
+  // Reject privileged Secret / service_role keys immediately!
   const jwtRole = detectJwtRole(anonKey);
-  if (jwtRole === 'service_role') {
+  if (jwtRole === 'service_role' || anonKey.startsWith('sb_secret_')) {
     return {
       ok: false,
-      error: 'SECURITY BLOCK: Never use a service_role key! Use only the public anon / publishable key.',
-    };
-  }
-  if (anonKey.startsWith('sb_secret_')) {
-    return {
-      ok: false,
-      error: 'SECURITY BLOCK: Never use an sb_secret_ key! Use only the public anon / publishable key.',
+      error: 'That is a Secret / service_role key! Copy your Publishable key (sb_publishable_...) instead.',
     };
   }
   return { ok: true, config: { name, supabaseUrl: normalizedUrl, supabaseAnonKey: anonKey } };
@@ -601,14 +595,14 @@ export async function testServerConnection(
         ok: false,
         status: resp.status,
         latencyMs,
-        error: `Rejected by server (HTTP ${resp.status}). Double-check your public Anon Key.`,
+        error: `Rejected by server (HTTP ${resp.status}). Double-check your Publishable key (sb_publishable_...) or legacy anon key.`,
       };
     }
     return {
       ok: false,
       status: resp.status,
       latencyMs,
-      error: `Server responded HTTP ${resp.status}. Verify your Supabase Project URL & Anon Key.`,
+      error: `Server responded HTTP ${resp.status}. Verify your Supabase Project URL & Publishable key.`,
     };
   } catch (err) {
     const latencyMs = Math.max(1, Math.round(performance.now() - t0));

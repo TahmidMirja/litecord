@@ -491,7 +491,7 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
 
             <div className="space-y-1">
               <label htmlFor="setup-supabase-key" className="text-[11.5px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-                Supabase Public Anon Key
+                Supabase Publishable Key (or Legacy Anon Key)
               </label>
               <textarea
                 id="setup-supabase-key"
@@ -502,7 +502,7 @@ export function ServerSetupWizard({ onConnected, onEnterOffline }: ServerSetupWi
                   setTestOk(null);
                   setError(null);
                 }}
-                placeholder="eyJhbGci... (public anon / publishable key ONLY)"
+                placeholder="sb_publishable_... (from Connect or Settings -> API Keys)"
                 className="mono-font w-full px-3 py-2 rounded-[9px] text-[11.5px] resize-none focus:outline-none focus:border-[#4F7DF3]"
                 style={{ backgroundColor: 'rgba(10,12,16,0.8)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)' }}
               />
